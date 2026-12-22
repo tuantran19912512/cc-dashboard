@@ -1109,6 +1109,7 @@ function hrAutoSchedule() {
       if (!weekendOff[day]) weekendOff[day] = {};
       weekendOff[day][emp.id] = true;
     });
+  });
   const sundayCfg = weekdayWorkersCfg[0];
   const sundayWorkerCount = Math.max(0, (sundayCfg !== undefined && sundayCfg !== '' ? Number(sundayCfg) : Number(HR_SCHEDULE_SETTINGS.sundayWorkers)) || 0);
   const useManagerRule = HR_SCHEDULE_SETTINGS.managerRule !== false;
