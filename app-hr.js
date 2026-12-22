@@ -1076,10 +1076,10 @@ function hrAutoSchedule() {
   const dates = hrPeriodDates(HR_SCHEDULE_MONTH).filter(function (date) { return !hrIsTetHoliday(date); });
   // Mỗi nhân viên chỉ OFF tối đa 1 ngày/tuần (trừ quản lý).
   const weekKeyOf = function (date) {
+    // Tuần bắt đầu từ thứ 2 - lấy ngày thứ 2 làm khóa tuần.
     const d = new Date(date + 'T00:00:00');
-    const onejan = new Date(d.getFullYear(), 0, 1);
-    const week = Math.ceil((((d - onejan) / 86400000) + onejan.getDay() + 1) / 7);
-    return d.getFullYear() + '-W' + week;
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
   };
   const offCount = {};
 
