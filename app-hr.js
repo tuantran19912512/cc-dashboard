@@ -787,10 +787,11 @@ function hrPeriodDates(month) {
 }
 
 function hrLoadSchedule(month) {
-  const dates = hrPeriodDates(month);
-  const first = dates[0];
-  const last = dates[dates.length - 1];
   return Promise.all([hrLoadEmployees(), hrLoadShifts(), hrLoadHolidays(), hrLoadShiftRules(), db.collection('config').doc('scheduleSettings').get()]).then(function (results) {
+    // Tính khoảng ngày SAU khi đã nạp cấu hình kỳ công (startDay).
+    const dates = hrPeriodDates(month);
+    const first = dates[0];
+    const last = dates[dates.length - 1];
     const savedSettings = results[4];
     if (savedSettings && savedSettings.exists) HR_SCHEDULE_SETTINGS = Object.assign({}, HR_SCHEDULE_SETTINGS, savedSettings.data());
     return db.collection('schedules')
