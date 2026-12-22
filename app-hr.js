@@ -344,13 +344,16 @@ function hrLoadHolidays() {
   return Promise.all([
     db.collection('holidays').get(),
     db.collection('config').doc('leaveSettings').get(),
-    db.collection('config').doc('workPeriod').get()
+    db.collection('config').doc('workPeriod').get(),
+    db.collection('leaveTypes').get()
   ]).then(function (results) {
     HR_HOLIDAYS = [];
     results[0].forEach(function (docItem) { HR_HOLIDAYS.push(Object.assign({ id: docItem.id }, docItem.data())); });
     HR_HOLIDAYS.sort(function (a, b) { return String(a.date || '').localeCompare(String(b.date || '')); });
     HR_LEAVE_SETTINGS = results[1].exists ? results[1].data() : { annualDays: 12 };
     HR_WORK_PERIOD = results[2].exists ? Object.assign({ startDay: 1 }, results[2].data()) : { startDay: 1 };
+    HR_LEAVE_TYPES_LIST = [];
+    results[3].forEach(function (docItem) { HR_LEAVE_TYPES_LIST.push(Object.assign({ id: docItem.id }, docItem.data())); });
     return HR_HOLIDAYS;
   }).catch(function () { HR_HOLIDAYS = []; HR_LEAVE_SETTINGS = { annualDays: 12 }; return HR_HOLIDAYS; });
 }
@@ -401,6 +404,14 @@ function hrHolidaysPageHtml() {
       '<button type="button" class="btn btn-primary" id="hrSavePeriod">Lưu kỳ công</button>' +
     '</div>' +
     '<p class="small muted" style="margin:8px 0 0" id="hrPeriodPreview"></p>' +
+  '</div>' +
+  '<div class="panel">' +
+    '<div class="panel-head"><h3>Danh mục loại nghỉ</h3><span class="chip" id="hrLeaveTypeCount"></span></div>' +
+    '<div style="display:flex;gap:8px;margin-bottom:10px">' +
+      '<input id="hrLeaveTypeName" type="text" placeholder="Tên loại nghỉ (vd: Nghỉ ốm)" style="flex:1">' +
+      '<button type="button" class="btn btn-primary" id="hrLeaveTypeAdd">Thêm</button>' +
+    '</div>' +
+    '<div class="table-scroll"><table class="data-table"><thead><tr><th>Tên loại nghỉ</th><th></th></tr></thead><tbody id="hrLeaveTypeBody"></tbody></table></div>' +
   '</div>';
 }
 function hrRenderHolidays() {
@@ -429,6 +440,35 @@ function hrRenderHolidays() {
     const range = hrPeriodRange(new Date(), HR_WORK_PERIOD.startDay || 1);
     schedChip.textContent = 'Kỳ công: ' + hrFmtDay(range.from) + ' - ' + hrFmtDay(range.to);
   }
+  const typeBody = document.getElementById('hrLeaveTypeBody');
+  if (typeBody) {
+    const types = hrLeaveTypes();
+    const typeCount = document.getElementById('hrLeaveTypeCount');
+    if (typeCount) typeCount.textContent = types.length + ' loại' + (HR_LEAVE_TYPES_LIST.length ? '' : ' (mặc định)');
+    typeBody.innerHTML = types.map(function (item) {
+      return '<tr><td>' + esc(item.name) + '</td><td class="nowrap">' +
+        (HR_LEAVE_TYPES_LIST.length
+          ? '<button type="button" class="btn btn-ghost btn-sm" data-lt-edit="' + esc(item.id) + '">Sửa</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" data-lt-del="' + esc(item.id) + '">Xóa</button>'
+          : '<span class="chip">mặc định</span>') + '</td></tr>';
+    }).join('') || '<tr><td colspan="2" class="muted">Chưa có loại nghỉ.</td></tr>';
+    typeBody.querySelectorAll('[data-lt-edit]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const item = HR_LEAVE_TYPES_LIST.filter(function (x) { return x.id === btn.getAttribute('data-lt-edit'); })[0];
+        if (!item) return;
+        document.getElementById('hrLeaveTypeName').value = item.name || '';
+        const addBtn = document.getElementById('hrLeaveTypeAdd');
+        addBtn.setAttribute('data-editing', item.id);
+        addBtn.textContent = 'Lưu';
+      });
+    });
+    typeBody.querySelectorAll('[data-lt-del]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (!confirm('Xóa loại nghỉ này?')) return;
+        db.collection('leaveTypes').doc(btn.getAttribute('data-lt-del')).delete().then(function () { toast('Đã xóa.', 'ok'); return hrLoadHolidays(); }).then(hrRenderHolidays).catch(function (err) { toast(err.message, 'error'); });
+      });
+    });
+  }
 }
 function hrBindHolidaysPage() {
   const add = document.getElementById('hrHolidayAdd');
@@ -440,6 +480,20 @@ function hrBindHolidaysPage() {
       toast('Đã thêm ngày lễ.', 'ok');
       document.getElementById('hrHolidayDate').value = '';
       document.getElementById('hrHolidayName').value = '';
+      return hrLoadHolidays();
+    }).then(hrRenderHolidays).catch(function (err) { toast(err.message, 'error'); });
+  });
+  const typeAdd = document.getElementById('hrLeaveTypeAdd');
+  if (typeAdd) typeAdd.addEventListener('click', function () {
+    const name = String(document.getElementById('hrLeaveTypeName').value || '').trim();
+    if (!name) { toast('Hãy nhập tên loại nghỉ.', 'warn'); return; }
+    const editingId = typeAdd.getAttribute('data-editing');
+    const op = editingId ? db.collection('leaveTypes').doc(editingId).set({ name: name }, { merge: true }) : db.collection('leaveTypes').add({ name: name });
+    op.then(function () {
+      toast('Đã lưu loại nghỉ.', 'ok');
+      typeAdd.removeAttribute('data-editing');
+      typeAdd.textContent = 'Thêm';
+      document.getElementById('hrLeaveTypeName').value = '';
       return hrLoadHolidays();
     }).then(hrRenderHolidays).catch(function (err) { toast(err.message, 'error'); });
   });
@@ -848,7 +902,7 @@ function hrLeavePageHtml() {
     '<div class="panel-head"><h3>Đăng ký nghỉ phép</h3></div>' +
     '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:10px">' +
       '<div><label class="small" for="hrLeaveEmp">Nhân viên *</label><select id="hrLeaveEmp" class="select" style="width:100%"></select></div>' +
-      '<div><label class="small" for="hrLeaveType">Loại nghỉ</label><select id="hrLeaveType" class="select" style="width:100%"><option value="annual">Phép năm</option><option value="unpaid">Nghỉ không lương</option><option value="holiday">Nghỉ lễ</option><option value="other">Khác</option></select></div>' +
+      '<div><label class="small" for="hrLeaveType">Loại nghỉ</label><select id="hrLeaveType" class="select" style="width:100%">' + hrLeaveTypes().map(function (item) { return '<option value="' + esc(item.id) + '">' + esc(item.name) + '</option>'; }).join('') + '</select></div>' +
       '<div><label class="small" for="hrLeaveFrom">Từ ngày</label><input id="hrLeaveFrom" type="date" style="width:100%"></div>' +
       '<div><label class="small" for="hrLeaveTo">Đến ngày</label><input id="hrLeaveTo" type="date" style="width:100%"></div>' +
       '<div><label class="small" for="hrLeaveReason">Lý do</label><input id="hrLeaveReason" type="text" style="width:100%"></div>' +
@@ -857,7 +911,15 @@ function hrLeavePageHtml() {
     '<div class="table-scroll"><table class="data-table"><thead><tr><th>Nhân viên</th><th>Loại</th><th>Từ</th><th>Đến</th><th>Lý do</th><th>Trạng thái</th><th></th></tr></thead><tbody id="hrLeaveBody"><tr><td colspan="7">Đang tải...</td></tr></tbody></table></div>' +
   '</div>';
 }
-const HR_LEAVE_TYPES = { annual: 'Phép năm', unpaid: 'Không lương', holiday: 'Nghỉ lễ', other: 'Khác' };
+let HR_LEAVE_TYPES_LIST = [];
+const HR_LEAVE_TYPES_DEFAULT = [{ id: 'annual', name: 'Phép năm' }, { id: 'unpaid', name: 'Không lương' }, { id: 'holiday', name: 'Nghỉ lễ' }, { id: 'other', name: 'Khác' }];
+function hrLeaveTypes() {
+  return HR_LEAVE_TYPES_LIST.length ? HR_LEAVE_TYPES_LIST : HR_LEAVE_TYPES_DEFAULT;
+}
+function hrLeaveTypeName(id) {
+  const found = hrLeaveTypes().filter(function (item) { return item.id === id; })[0];
+  return found ? found.name : (id || '');
+}
 function hrLoadLeaves() {
   return db.collection('leaves').get().then(function (snap) {
     HR_LEAVES = [];
@@ -871,7 +933,7 @@ function hrRenderLeaves() {
   if (!body) return;
   body.innerHTML = HR_LEAVES.map(function (leave) {
     return '<tr><td><strong>' + esc(leave.employeeName || '') + '</strong></td>' +
-      '<td>' + esc(HR_LEAVE_TYPES[leave.type] || leave.type || '') + '</td>' +
+      '<td>' + esc(leave.typeName || hrLeaveTypeName(leave.type)) + '</td>' +
       '<td class="nowrap">' + esc(leave.from || '') + '</td><td class="nowrap">' + esc(leave.to || '') + '</td>' +
       '<td>' + esc(leave.reason || '') + '</td>' +
       '<td>' + (leave.status === 'approved' ? '<span class="chip chip-ok">Đã duyệt</span>' : leave.status === 'rejected' ? '<span class="chip chip-danger">Từ chối</span>' : '<span class="chip chip-warn">Chờ duyệt</span>') + '</td>' +
@@ -911,6 +973,7 @@ function hrBindLeavePage() {
       employeeId: employeeId,
       employeeName: employee ? employee.name : '',
       type: document.getElementById('hrLeaveType').value,
+      typeName: document.getElementById('hrLeaveType').options[document.getElementById('hrLeaveType').selectedIndex] ? document.getElementById('hrLeaveType').options[document.getElementById('hrLeaveType').selectedIndex].textContent : '',
       from: from,
       to: to,
       reason: String(document.getElementById('hrLeaveReason').value || '').trim(),
