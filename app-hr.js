@@ -1081,17 +1081,6 @@ function hrAutoSchedule() {
     d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
     return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
   };
-  // 3 ngày cuối tuần (T6, T7, CN): mỗi người OFF đúng 1 ngày, chia đều và xoay vòng.
-  const weekendOff = {};
-  Object.keys(weekendGroups).sort().forEach(function (key, groupIndex) {
-    const group = weekendGroups[key];
-    if (!group.length) return;
-    const rotationPeople = employees.filter(function (emp) { return !(useManagerRule && hrIsManager(emp)); });
-    rotationPeople.forEach(function (emp, empIndex) {
-      const day = group[(empIndex + groupIndex) % group.length];
-      if (!weekendOff[day]) weekendOff[day] = {};
-      weekendOff[day][emp.id] = true;
-    });
   });  const offCount = {};
 
   // Mỗi nhân viên nghỉ đúng 1 ngày trong cụm cuối tuần (T6, T7, CN), xoay vòng ngày nghỉ.
@@ -1109,6 +1098,17 @@ function hrAutoSchedule() {
   // Chủ nhật: chỉ 2 người làm (xoay vòng), còn lại OFF. T6/T7 làm bình thường.
   const sundayWorkers = {};
   const weekdayWorkersCfg = HR_SCHEDULE_SETTINGS.weekdayWorkers || {};
+  // 3 ngày cuối tuần (T6, T7, CN): mỗi người OFF đúng 1 ngày, chia đều và xoay vòng.
+  const weekendOff = {};
+  Object.keys(weekendGroups).sort().forEach(function (key, groupIndex) {
+    const group = weekendGroups[key];
+    if (!group.length) return;
+    const rotationPeople = employees.filter(function (emp) { return !(HR_SCHEDULE_SETTINGS.managerRule !== false && hrIsManager(emp)); });
+    rotationPeople.forEach(function (emp, empIndex) {
+      const day = group[(empIndex + groupIndex) % group.length];
+      if (!weekendOff[day]) weekendOff[day] = {};
+      weekendOff[day][emp.id] = true;
+    });
   const sundayCfg = weekdayWorkersCfg[0];
   const sundayWorkerCount = Math.max(0, (sundayCfg !== undefined && sundayCfg !== '' ? Number(sundayCfg) : Number(HR_SCHEDULE_SETTINGS.sundayWorkers)) || 0);
   const useManagerRule = HR_SCHEDULE_SETTINGS.managerRule !== false;
