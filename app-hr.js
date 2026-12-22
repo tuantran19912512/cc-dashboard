@@ -1111,7 +1111,7 @@ function hrAutoSchedule() {
   dates.forEach(function (date) {
     const d = new Date(date + 'T00:00:00');
     const dow = d.getDay();
-    if (dow !== 5 && dow !== 6 && dow !== 0) return;
+    if (dow !== 5 && dow !== 6) return;
     const offset = dow === 5 ? 0 : dow === 6 ? 1 : 2;
     const keyDate = new Date(d.getTime());
     keyDate.setDate(keyDate.getDate() - offset);
@@ -1163,6 +1163,7 @@ function hrAutoSchedule() {
     const weekdayCfg = weekdayWorkersCfg[dowOfDay];
     const maxWorkersToday = (dowOfDay !== 0 && weekdayCfg !== undefined && weekdayCfg !== '') ? Number(weekdayCfg) : 0;
     let workersToday = 0;
+    let sundayAssigned = 0;
     // Gán OFF nhưng mỗi người tối đa 1 OFF/tuần - nếu đã OFF thì xếp ca làm thay thế.
     function assignOffOrWork(emp) {
       const key = emp.id + '|' + weekKeyOf(date);
@@ -1201,6 +1202,24 @@ function hrAutoSchedule() {
         }
         const morningShift = workShifts.filter(function (shift) { return normVi(shift.short || shift.name).replace(/\s+/g, '').indexOf('cs') === 0; })[0];
         if (morningShift) HR_SCHEDULE_DRAFT[date][emp.id] = morningShift.id;
+        return;
+      }
+      const dowNow = new Date(date + 'T00:00:00').getDay();
+      if (dowNow === 0) {
+        if (sundayWorkers[date] && sundayWorkers[date][emp.id]) {
+          const csShift = shiftPool.filter(function (shift) { return normVi(shift.short || shift.name).replace(/\s+/g, '') === 'cs'; })[0];
+          const ccShift = shiftPool.filter(function (shift) { return normVi(shift.short || shift.name).replace(/\s+/g, '') === 'cc'; })[0];
+          const pick = sundayAssigned === 0 ? (csShift || ccShift) : (ccShift || csShift);
+          sundayAssigned++;
+          HR_SCHEDULE_DRAFT[date][emp.id] = pick ? pick.id : '';
+          if (pick) {
+            dayCount[pick.id] = (dayCount[pick.id] || 0) + 1;
+            workersToday++;
+            empShiftCount[emp.id][pick.id] = (empShiftCount[emp.id][pick.id] || 0) + 1;
+          }
+          return;
+        }
+        HR_SCHEDULE_DRAFT[date][emp.id] = offShift ? offShift.id : '';
         return;
       }
       if (weekendOff[date] && weekendOff[date][emp.id]) {
