@@ -751,8 +751,10 @@ function hrRenderScheduleGrid() {
         html += '<td style="background:#f8fafc;text-align:center" class="muted small">🎉</td>';
       } else {
         const currentShift = HR_SHIFTS.filter(function (x) { return x.id === value; })[0];
-        const tint = currentShift && currentShift.color ? currentShift.color + '33' : '';
-        html += '<td' + (holiday ? ' style="background:#fff1f2"' : '') + '><select class="sched-cell" data-date="' + date + '" data-emp="' + emp.id + '" style="width:100%;min-width:48px;padding:3px;border-radius:6px;border:1px solid #d7dfeb;background:' + tint + '">' +
+        const shiftColor = currentShift && currentShift.color ? currentShift.color : '';
+        const tint = shiftColor ? shiftColor + '40' : '';
+        const leftBar = shiftColor ? 'border-left:4px solid ' + shiftColor + ';font-weight:600;' : '';
+        html += '<td' + (holiday ? ' style="background:#fff1f2"' : '') + '><select class="sched-cell" data-date="' + date + '" data-emp="' + emp.id + '" style="width:100%;min-width:48px;padding:3px;border-radius:6px;border:1px solid #d7dfeb;' + leftBar + 'background:' + tint + '">' +
           '<option value=""></option>' +
           HR_SHIFTS.map(function (shift) {
             return '<option value="' + esc(shift.id) + '"' + (value === shift.id ? ' selected' : '') + '>' + esc(shift.short || shift.name) + '</option>';
@@ -780,7 +782,15 @@ function hrRenderScheduleGrid() {
       }
       HR_SCHEDULE_DRAFT[date][empId] = select.value;
       const pickedShift = HR_SHIFTS.filter(function (x) { return x.id === select.value; })[0];
-      select.style.background = pickedShift && pickedShift.color ? pickedShift.color + '33' : '';
+      if (pickedShift && pickedShift.color) {
+        select.style.background = pickedShift.color + '40';
+        select.style.borderLeft = '4px solid ' + pickedShift.color;
+        select.style.fontWeight = '600';
+      } else {
+        select.style.background = '';
+        select.style.borderLeft = '';
+        select.style.fontWeight = '';
+      }
       HR_SCHEDULE_CHANGED[date] = true;
     });
   });
