@@ -1057,6 +1057,14 @@ function hrAutoSchedule() {
   });
   const shiftPool = mainShifts.length ? mainShifts : workShifts;
   const dates = hrPeriodDates(HR_SCHEDULE_MONTH).filter(function (date) { return !hrIsTetHoliday(date); });
+  // Mỗi nhân viên chỉ OFF tối đa 1 ngày/tuần (trừ quản lý).
+  const weekKeyOf = function (date) {
+    const d = new Date(date + 'T00:00:00');
+    const onejan = new Date(d.getFullYear(), 0, 1);
+    const week = Math.ceil((((d - onejan) / 86400000) + onejan.getDay() + 1) / 7);
+    return d.getFullYear() + '-W' + week;
+  };
+  const offCount = {};
 
   // Mỗi nhân viên nghỉ đúng 1 ngày trong cụm cuối tuần (T6, T7, CN), xoay vòng ngày nghỉ.
   const weekendGroups = {};
@@ -1103,6 +1111,32 @@ function hrAutoSchedule() {
     const weekdayCfg = weekdayWorkersCfg[dowOfDay];
     const maxWorkersToday = (dowOfDay !== 0 && weekdayCfg !== undefined && weekdayCfg !== '') ? Number(weekdayCfg) : 0;
     let workersToday = 0;
+    // Gán OFF nhưng mỗi người tối đa 1 OFF/tuần - nếu đã OFF thì xếp ca làm thay thế.
+    function assignOffOrWork(emp) {
+      const key = emp.id + '|' + weekKeyOf(date);
+      if ((offCount[key] || 0) >= 1) {
+        const dow = new Date(date + 'T00:00:00').getDay();
+        const forbidden = hrForbiddenShifts(emp.id, dow);
+        let pick = null;
+        shiftPool.forEach(function (shift) {
+          if (forbidden.indexOf(shift.id) >= 0) return;
+          const capacity = Number((HR_SCHEDULE_SETTINGS.dailyCounts || {})[shift.id] || 0) || (Number(shift.capacity) || 0);
+          const over = capacity && (dayCount[shift.id] || 0) >= capacity;
+          const score = (over ? 10000 : 0) + (dayCount[shift.id] || 0) * 10 + (empShiftCount[emp.id][shift.id] || 0);
+          if (!pick || score < pick.score) pick = { shift: shift, score: score };
+        });
+        if (pick) {
+          HR_SCHEDULE_DRAFT[date][emp.id] = pick.shift.id;
+          dayCount[pick.shift.id] = (dayCount[pick.shift.id] || 0) + 1;
+          workersToday++;
+          empShiftCount[emp.id][pick.shift.id] = (empShiftCount[emp.id][pick.shift.id] || 0) + 1;
+          return;
+        }
+      } else {
+        offCount[key] = (offCount[key] || 0) + 1;
+      }
+      HR_SCHEDULE_DRAFT[date][emp.id] = offShift ? offShift.id : '';
+    }
     const order = employees.map(function (_, index) { return employees[(index + dayIndex) % employees.length]; });
     order.forEach(function (emp) {
       if (useManagerRule && hrIsManager(emp)) {
@@ -1118,7 +1152,7 @@ function hrAutoSchedule() {
         return;
       }
       if (sundayWorkers[date] && !sundayWorkers[date][emp.id]) {
-        HR_SCHEDULE_DRAFT[date][emp.id] = offShift ? offShift.id : '';
+        assignOffOrWork(emp);
         return;
       }
       const dowOfDate = new Date(date + 'T00:00:00').getDay();
@@ -1134,7 +1168,7 @@ function hrAutoSchedule() {
         const score = own * 100 + cover;
         if (!best || score < best.score) best = { shift: shift, score: score };
       });
-      if (!best || (maxWorkersToday && workersToday >= maxWorkersToday)) { HR_SCHEDULE_DRAFT[date][emp.id] = offShift ? offShift.id : ''; return; }
+      if (!best || (maxWorkersToday && workersToday >= maxWorkersToday)) { assignOffOrWork(emp); return; }
       HR_SCHEDULE_DRAFT[date][emp.id] = best.shift.id;
       workersToday++;
       dayCount[best.shift.id]++;
