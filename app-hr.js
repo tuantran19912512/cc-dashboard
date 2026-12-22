@@ -333,16 +333,38 @@ function hrBindShiftsPage() {
 function hrLoadHolidays() {
   return Promise.all([
     db.collection('holidays').get(),
-    db.collection('config').doc('leaveSettings').get()
+    db.collection('config').doc('leaveSettings').get(),
+    db.collection('config').doc('workPeriod').get()
   ]).then(function (results) {
     HR_HOLIDAYS = [];
     results[0].forEach(function (docItem) { HR_HOLIDAYS.push(Object.assign({ id: docItem.id }, docItem.data())); });
     HR_HOLIDAYS.sort(function (a, b) { return String(a.date || '').localeCompare(String(b.date || '')); });
     HR_LEAVE_SETTINGS = results[1].exists ? results[1].data() : { annualDays: 12 };
+    HR_WORK_PERIOD = results[2].exists ? Object.assign({ startDay: 1 }, results[2].data()) : { startDay: 1 };
     return HR_HOLIDAYS;
   }).catch(function () { HR_HOLIDAYS = []; HR_LEAVE_SETTINGS = { annualDays: 12 }; return HR_HOLIDAYS; });
 }
 let HR_LEAVE_SETTINGS = { annualDays: 12 };
+let HR_WORK_PERIOD = { startDay: 1 };
+// Kỳ tính công chứa ngày d: từ ngày startDay của tháng trước/đầu kỳ tới ngày startDay-1 tháng sau.
+function hrPeriodRange(date, startDay) {
+  const day = Number(startDay) || 1;
+  const d = date || new Date();
+  if (d.getDate() >= day) {
+    return { from: new Date(d.getFullYear(), d.getMonth(), day), to: new Date(d.getFullYear(), d.getMonth() + 1, day - 1) };
+  }
+  return { from: new Date(d.getFullYear(), d.getMonth() - 1, day), to: new Date(d.getFullYear(), d.getMonth(), day - 1) };
+}
+function hrFmtDay(date) {
+  return ('0' + date.getDate()).slice(-2) + '/' + ('0' + (date.getMonth() + 1)).slice(-2) + '/' + date.getFullYear();
+}
+function hrPeriodPreviewText() {
+  const startDay = HR_WORK_PERIOD.startDay || 1;
+  const current = hrPeriodRange(new Date(), startDay);
+  const previous = hrPeriodRange(new Date(current.from.getTime() - 86400000), startDay);
+  return 'Kỳ hiện tại: ' + hrFmtDay(current.from) + ' - ' + hrFmtDay(current.to) +
+    ' · Kỳ trước: ' + hrFmtDay(previous.from) + ' - ' + hrFmtDay(previous.to);
+}
 function hrHolidaysPageHtml() {
   return '<div class="panel">' +
     '<div class="panel-head"><h3>Ngày nghỉ lễ</h3><span class="chip" id="hrHolidayCount"></span></div>' +
@@ -360,6 +382,15 @@ function hrHolidaysPageHtml() {
       '<button type="button" class="btn btn-primary" id="hrSaveLeaveSettings">Lưu cài đặt</button>' +
     '</div>' +
     '<p class="small muted" style="margin:8px 0 0">Ngày lễ được tính là ngày nghỉ khi sắp lịch tự động.</p>' +
+  '</div>' +
+  '<div class="panel">' +
+    '<div class="panel-head"><h3>Kỳ tính công</h3></div>' +
+    '<div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">' +
+      '<div><label class="small" for="hrPeriodStartDay">Ngày bắt đầu kỳ công</label>' +
+        '<input id="hrPeriodStartDay" type="number" min="1" max="28" style="width:120px"></div>' +
+      '<button type="button" class="btn btn-primary" id="hrSavePeriod">Lưu kỳ công</button>' +
+    '</div>' +
+    '<p class="small muted" style="margin:8px 0 0" id="hrPeriodPreview"></p>' +
   '</div>';
 }
 function hrRenderHolidays() {
@@ -379,6 +410,15 @@ function hrRenderHolidays() {
   }
   const annual = document.getElementById('hrAnnualDays');
   if (annual) annual.value = HR_LEAVE_SETTINGS.annualDays;
+  const periodInput = document.getElementById('hrPeriodStartDay');
+  if (periodInput) periodInput.value = HR_WORK_PERIOD.startDay || 1;
+  const periodPreview = document.getElementById('hrPeriodPreview');
+  if (periodPreview) periodPreview.textContent = hrPeriodPreviewText();
+  const schedChip = document.getElementById('hrSchedPeriod');
+  if (schedChip) {
+    const range = hrPeriodRange(new Date(), HR_WORK_PERIOD.startDay || 1);
+    schedChip.textContent = 'Kỳ công: ' + hrFmtDay(range.from) + ' - ' + hrFmtDay(range.to);
+  }
 }
 function hrBindHolidaysPage() {
   const add = document.getElementById('hrHolidayAdd');
@@ -392,6 +432,15 @@ function hrBindHolidaysPage() {
       document.getElementById('hrHolidayName').value = '';
       return hrLoadHolidays();
     }).then(hrRenderHolidays).catch(function (err) { toast(err.message, 'error'); });
+  });
+  const savePeriod = document.getElementById('hrSavePeriod');
+  if (savePeriod) savePeriod.addEventListener('click', function () {
+    const startDay = Math.min(28, Math.max(1, Number(document.getElementById('hrPeriodStartDay').value) || 1));
+    db.collection('config').doc('workPeriod').set({ startDay: startDay }, { merge: true }).then(function () {
+      HR_WORK_PERIOD = { startDay: startDay };
+      document.getElementById('hrPeriodPreview').textContent = hrPeriodPreviewText();
+      toast('Đã lưu kỳ tính công.', 'ok');
+    }).catch(function (err) { toast(err.message, 'error'); });
   });
   document.getElementById('hrSaveLeaveSettings').addEventListener('click', function () {
     const annualDays = Number(document.getElementById('hrAnnualDays').value || 0);
@@ -411,7 +460,7 @@ let HR_SCHEDULE_CHANGED = {};
 
 function hrSchedulePageHtml() {
   return '<div class="panel">' +
-    '<div class="panel-head"><h3>Lịch làm việc tháng</h3>' +
+    '<div class="panel-head"><h3>Lịch làm việc tháng</h3><span class="chip" id="hrSchedPeriod"></span>' +
       '<div style="display:flex;gap:8px;align-items:center;margin-left:auto;flex-wrap:wrap">' +
         '<input type="month" id="hrSchedMonth" value="' + esc(HR_SCHEDULE_MONTH) + '">' +
         '<button type="button" class="btn btn-primary" id="hrSchedAuto">⚡ Sắp tự động</button>' +
