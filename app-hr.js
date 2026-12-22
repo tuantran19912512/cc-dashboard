@@ -781,7 +781,8 @@ function hrAutoSchedule() {
   Object.keys(weekendGroups).sort().forEach(function (key, groupIndex) {
     const group = weekendGroups[key];
     if (group.length < 2) return;
-    employees.forEach(function (emp, empIndex) {
+    const rotationPeople = employees.filter(function (emp) { return !hrIsManager(emp); });
+    rotationPeople.forEach(function (emp, empIndex) {
       const day = group[(empIndex + groupIndex) % group.length];
       if (!weekendOff[day]) weekendOff[day] = {};
       weekendOff[day][emp.id] = true;
@@ -800,6 +801,22 @@ function hrAutoSchedule() {
     workShifts.forEach(function (shift) { dayCount[shift.id] = 0; });
     const order = employees.map(function (_, index) { return employees[(index + dayIndex) % employees.length]; });
     order.forEach(function (emp) {
+      if (hrIsManager(emp)) {
+        // Quản lý/trưởng bộ phận: ca 44h/tuần, chỉ đi ca sáng (CS), T7 đi làm được, CN mặc định OFF.
+        const dowManager = new Date(date + 'T00:00:00').getDay();
+        if (dowManager === 0) {
+          HR_SCHEDULE_DRAFT[date][emp.id] = offShift ? offShift.id : '';
+          return;
+        }
+        const morningShift = workShifts.filter(function (shift) { return normVi(shift.short || shift.name).replace(/\s+/g, '').indexOf('cs') === 0; })[0];
+        const target = morningShift || workShifts[0];
+        if (target) {
+          HR_SCHEDULE_DRAFT[date][emp.id] = target.id;
+          dayCount[target.id]++;
+          empShiftCount[emp.id][target.id]++;
+        }
+        return;
+      }
       if (weekendOff[date] && weekendOff[date][emp.id]) {
         HR_SCHEDULE_DRAFT[date][emp.id] = offShift ? offShift.id : '';
         return;
