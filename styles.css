@@ -219,3 +219,29 @@ tr.hover-row > td:first-child { background: #eef2ff; color: #1d4ed8; }
   cursor: pointer;
   text-align-last: center;
 }
+
+/* Lưới lịch kiểu Google Sheet: kẻ viền từng ô + cột tên dính bên trái */
+#hrSchedGrid .data-table { border-collapse: collapse; }
+#hrSchedGrid .data-table th,
+#hrSchedGrid .data-table td {
+  border: 1px solid #c3cfdd;
+  padding: 3px 2px;
+}
+#hrSchedGrid .data-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: #e8eef6;
+  color: #334155;
+}
+#hrSchedGrid .data-table th:first-child,
+#hrSchedGrid .data-table td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  background: #ffffff;
+  box-shadow: 2px 0 0 #c3cfdd;
+}
+#hrSchedGrid .data-table thead th:first-child { z-index: 5; background: #e8eef6; }
+#hrSchedGrid tr.hover-row > td:first-child { background: #eef2ff; }
+#hrSchedGrid select.sched-cell { border: none !important; border-radius: 0; }
