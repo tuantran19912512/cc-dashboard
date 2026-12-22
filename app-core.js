@@ -1,0 +1,432 @@
+// app-core.js - khung ung dung
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyARSou1npiPfh-zaLWyYuvxVyfYefyFg9c",
+    authDomain: "bao-cao-tong-hop-phieu.firebaseapp.com",
+    projectId: "bao-cao-tong-hop-phieu",
+    storageBucket: "bao-cao-tong-hop-phieu.firebasestorage.app",
+    messagingSenderId: "542677503983",
+    appId: "1:542677503983:web:23bbe22956e4db5c1e701a"
+  };
+  firebase.initializeApp(firebaseConfig);
+  const auth = firebase.auth();
+  const db = firebase.firestore();
+
+  const ALLOWED_DOMAINS = ['phongvu-care.vn', 'phongvu.vn'];
+  const OWNER_EMAIL = 'tuan.tt01@phongvu-care.vn';
+
+  const state = {
+    session: null,
+    view: 'login',
+    filters: { month: 'all', type: 'all', sla: 'all' },
+    cmp: { a: '', b: '' },
+    data: null,
+    loading: false
+  };
+
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+
+  function esc(value) {
+    return String(value === null || value === undefined ? '' : value)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function normVi(value) {
+    return String(value || '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').trim();
+  }
+
+  function toast(message, type, timeout) {
+    const root = $('#toastRoot');
+    if (!root) return;
+    const el = document.createElement('div');
+    el.className = 'toast' + (type ? ' toast-' + type : '');
+    el.textContent = String(message || '');
+    root.appendChild(el);
+    setTimeout(function () { el.remove(); }, timeout || 4500);
+  }
+
+  function fmtDateTime(iso) {
+    if (!iso) return '—';
+    const date = new Date(iso);
+    if (isNaN(date.getTime())) return '—';
+    return date.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' }) + ' ' +
+      date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function fmtPctText(part, total) {
+    if (!total) return '0%';
+    return (Math.round(part / total * 1000) / 10).toLocaleString('vi-VN') + '%';
+  }
+
+  function fmtMinutesShort(minutes) {
+    const sign = minutes < 0 ? '-' : '';
+    const abs = Math.abs(minutes);
+    const h = Math.floor(abs / 60);
+    const m = abs % 60;
+    if (!h) return sign + m + ' phút';
+    return sign + h + ' giờ' + (m ? ' ' + m + ' phút' : '');
+  }
+
+  function fmtMoney(value) {
+    return Math.round(Number(value) || 0).toLocaleString('vi-VN') + 'đ';
+  }
+
+  function monthLabel(value) {
+    const parts = String(value || '').split('-');
+    if (parts.length !== 2) return value;
+    return 'Tháng ' + Number(parts[1]) + '/' + parts[0];
+  }
+
+  function initials(value) {
+    const text = String(value || '').trim();
+    if (!text) return '?';
+    const words = text.split(/[\s._@-]+/).filter(Boolean);
+    if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+    return text.slice(0, 2).toUpperCase();
+  }
+
+  function downloadTextFile(fileName, mimeType, text) {
+    const blob = new Blob([text], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+  }
+
+  // =====================================================================
+  // Đăng nhập
+  // =====================================================================
+  function buildSession(user) {
+    const email = String(user.email || '').toLowerCase();
+    const domain = email.indexOf('@') >= 0 ? email.split('@').pop() : '';
+    const domainOk = ALLOWED_DOMAINS.indexOf(domain) >= 0;
+    return {
+      email: email,
+      domain: domain,
+      domainOk: domainOk,
+      allowed: domainOk,
+      role: email === OWNER_EMAIL ? 'admin' : 'viewer',
+      displayName: user.displayName || (email ? email.split('@')[0] : '')
+    };
+  }
+
+  function signInWithGoogle() {
+    const provider = new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    auth.signInWithPopup(provider).catch(function (err) {
+      toast('Không đăng nhập được: ' + (err && err.message ? err.message : err), 'error');
+    });
+  }
+
+  function signOutGoogle() {
+    auth.signOut().catch(function () {});
+    state.data = null;
+  }
+
+  function init() {
+    window.addEventListener('error', function (event) {
+      try { document.body.setAttribute('data-last-error', String(event.message) + ' @' + event.lineno); } catch (e) {}
+    });
+    document.addEventListener('click', function (event) {
+      const target = event.target;
+      if (!target || !target.closest) return;
+      const navBtn = target.closest('[data-nav-action]');
+      if (navBtn) { handleNavAction(navBtn.getAttribute('data-nav-action'), navBtn.getAttribute('data-nav-target')); return; }
+      if (target.id === 'navToggle' || target.id === 'navReopen') { toggleNav(); return; }
+      const detailBtn = target.closest('[data-detail-key]');
+      if (detailBtn) { const key = detailBtn.getAttribute('data-detail-key'); DETAIL_STATE[key] = !DETAIL_STATE[key]; renderReportBody(); return; }
+      const pageBtn = target.closest('[data-page-key]');
+      if (pageBtn) {
+        const key = pageBtn.getAttribute('data-page-key');
+        const delta = Number(pageBtn.getAttribute('data-page-delta')) || 0;
+        PAGE_STATE[key] = Math.max(1, (PAGE_STATE[key] || 1) + delta);
+        renderReportBody();
+      }
+    });
+    renderBoot();
+    auth.onAuthStateChanged(function (user) {
+      state.session = user ? buildSession(user) : null;
+      renderLogin();
+    });
+  }
+
+  function renderBoot() {
+    $('#app').innerHTML = '<div class="boot-screen"><span class="spinner"></span><span>Đang kết nối…</span></div>';
+  }
+
+  function renderLogin() {
+    const session = state.session || {};
+    const allowed = !!session.allowed;
+    const email = session.email || '';
+    $('#app').innerHTML =
+      '<div class="login-page">' +
+        '<section class="login-brand">' +
+          '<div class="brand"><span class="brand-mark">PV</span><span>Phong Vũ · CC Dashboard</span></div>' +
+          '<div class="login-hero">' +
+            '<span class="eyebrow">Báo cáo nội bộ</span>' +
+            '<h1>Tổng hợp ticket<br>hỗ trợ kỹ thuật</h1>' +
+            '<p>Theo dõi phiếu theo tháng/năm, SLA, lỗi nghiệp vụ và tính thưởng trong một trang.</p>' +
+            '<div class="login-chart"><span style="height:38%"></span><span style="height:64%"></span><span style="height:48%"></span><span style="height:82%"></span><span style="height:56%"></span><span style="height:100%"></span><span style="height:72%"></span><span style="height:46%"></span></div>' +
+          '</div>' +
+          '<div class="login-foot">© ' + new Date().getFullYear() + ' Phong Vũ · Chỉ dành cho tài khoản công ty</div>' +
+        '</section>' +
+        '<section class="login-card-wrap">' +
+          '<div class="login-card">' +
+            '<div class="brand-mark big">PV</div>' +
+            '<h2>Đăng nhập</h2>' +
+            '<p class="muted">Dùng tài khoản Google công ty để tiếp tục.</p>' +
+            (email ? '<div class="account-chip"><span class="avatar">' + esc(initials(session.displayName || email)) + '</span>' +
+              '<span><strong>' + esc(email) + '</strong><span class="small muted">' + esc(session.domain || '') + '</span></span></div>' : '') +
+            (!email
+              ? '<button type="button" class="btn btn-primary btn-block" id="loginSignIn">Đăng nhập bằng Google</button>'
+              : allowed
+                ? '<button type="button" class="btn btn-primary btn-block" id="loginContinue">Tiếp tục vào báo cáo</button>'
+                : '<div class="error-box">' + (session.domainOk === false ? 'Tài khoản này không thuộc tổ chức được phép truy cập.' : 'Tài khoản chưa được cấp quyền sử dụng báo cáo.') + '</div>' +
+                  '<button type="button" class="btn btn-secondary btn-block" id="loginSwitch">Đổi tài khoản Google</button>') +
+            '<div class="login-note">Chỉ tài khoản <strong>@phongvu-care.vn hoặc @phongvu.vn</strong> được phép truy cập.</div>' +
+          '</div>' +
+        '</section>' +
+      '</div>';
+    if (!email) $('#loginSignIn').addEventListener('click', signInWithGoogle);
+    else if (allowed) $('#loginContinue').addEventListener('click', enterReport);
+    else $('#loginSwitch').addEventListener('click', signOutGoogle);
+  }
+
+  function enterReport() {
+    state.view = 'report';
+    renderReport();
+    syncConfigFromServer();
+  }
+
+  // =====================================================================
+  // Bảng điều khiển trái
+  // =====================================================================
+  let NAV_OPEN = (function () { try { return localStorage.getItem('ccNavOpen_v2') !== '0'; } catch (e) { return true; } })();
+  function toggleNav() {
+    NAV_OPEN = !NAV_OPEN;
+    try { localStorage.setItem('ccNavOpen_v2', NAV_OPEN ? '1' : '0'); } catch (e) {}
+    const nav = $('#sideNav');
+    if (nav) nav.classList.toggle('collapsed', !NAV_OPEN);
+    document.body.classList.toggle('nav-collapsed', !NAV_OPEN);
+  }
+  function sideNavHtml(session) {
+    const groups = [
+      { title: 'Dữ liệu', items: [
+        { label: '⬇ Nhập file CC (Excel/CSV/JSON)', action: 'cc' },
+        { label: '⚡ Bookmarklet CC', action: 'bookmarklet' },
+        { label: '📂 Tải năm từ Firebase', action: 'driveLoad' },
+        { label: '💾 Lưu năm lên Firebase', action: 'driveSave' },
+        { label: '⬇ Xuất CSV', action: 'csv' },
+        { label: '⬇ Xuất JSON', action: 'jsonExport' }
+      ] },
+      { title: 'Báo cáo', items: [
+        { label: '📊 Tổng quan', action: 'scroll', target: 'kpi' },
+        { label: '⏰ Phiếu trễ', action: 'scroll', target: 'late' },
+        { label: '⚠️ Lỗi nghiệp vụ', action: 'scroll', target: 'errors' },
+        { label: '🏆 Tính thưởng', action: 'scroll', target: 'bonus' },
+        { label: '📈 So sánh 2 tháng', action: 'scroll', target: 'compare' }
+      ] },
+      { title: 'Cấu hình', items: [
+        { label: '🔑 Từ khóa mở phiếu', action: 'kwOpen' },
+        { label: '🔑 Từ khóa đóng phiếu', action: 'kwClose' },
+        { label: '👥 Nhân viên team', action: 'employees' },
+        { label: '🏷 Nguồn nhận', action: 'sources' },
+        { label: '⚙ Công cụ báo cáo', action: 'settings' }
+      ] },
+      { title: 'Tiện ích', items: [
+        { label: '🖨 Xuất báo cáo (PDF/XLS/JPEG)', action: 'exportReport' }
+      ] }
+    ];
+    return '<button type="button" class="side-nav-item side-nav-toggle" id="navToggle">☰ Ẩn bảng điều khiển</button>' +
+      groups.map(function (group) {
+        return '<div class="side-nav-group"><div class="side-nav-title">' + esc(group.title) + '</div>' +
+          group.items.map(function (item) {
+            return '<button type="button" class="side-nav-item" data-nav-action="' + esc(item.action) + '"' + (item.target ? ' data-nav-target="' + esc(item.target) + '"' : '') + '>' + esc(item.label) + '</button>';
+          }).join('') + '</div>';
+      }).join('');
+  }
+  function scrollToSection(key) {
+    const body = $('#reportBody');
+    if (!body) return;
+    const target = Array.from(body.children).find(function (child) { return sectionKeyOf(child) === key; });
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function handleNavAction(action, target) {
+    if (action === 'scroll') { scrollToSection(target); return; }
+    const actions = {
+      cc: function () { const input = $('#ccFileInput'); if (input) input.click(); },
+      bookmarklet: openBookmarkletDialog,
+      driveLoad: function () { const year = $('#driveYearQuick') ? $('#driveYearQuick').value : ''; if (year) loadDriveYear(year); else toast('Chưa có dữ liệu năm nào trên Firebase.', 'warn'); },
+      driveSave: saveDriveData,
+      csv: exportCsv,
+      jsonExport: exportJson,
+      kwOpen: function () { openKeywordEditor('open'); },
+      kwClose: function () { openKeywordEditor('close'); },
+      employees: openEmployeeDialog,
+      sources: openSourceEditor,
+      settings: openSettingsDialog,
+      exportReport: openExportDialog
+    };
+    const fn = actions[action];
+    if (fn) fn();
+  }
+
+  // =====================================================================
+  // Đồng bộ cấu hình dùng chung (Firestore config/main)
+  // =====================================================================
+  let CONFIG_APPLYING = false;
+  let CONFIG_SYNC_TIMER = null;
+  function scheduleConfigSync() {
+    if (CONFIG_APPLYING) return;
+    if (CONFIG_SYNC_TIMER) clearTimeout(CONFIG_SYNC_TIMER);
+    CONFIG_SYNC_TIMER = setTimeout(function () {
+      db.collection('config').doc('main').set(collectConfig()).catch(function () {});
+    }, 1500);
+  }
+  function collectConfig() {
+    return {
+      keywordLists: KEYWORD_LISTS, employees: EMPLOYEES, sourceGroups: SOURCE_GROUPS, settings: SETTINGS,
+      exclusions: EXCLUSIONS, conduct: CONDUCT, lateReasons: LATE_REASONS, explainEnabled: EXPLAIN_ENABLED,
+      overrides: OVERRIDES, savedAt: new Date().toISOString()
+    };
+  }
+  function applyConfig(cfg) {
+    if (!cfg || typeof cfg !== 'object') return;
+    CONFIG_APPLYING = true;
+    try {
+      if (cfg.keywordLists && cfg.keywordLists.open) saveKeywordLists(cfg.keywordLists);
+      if (Array.isArray(cfg.employees)) saveEmployees(cfg.employees);
+      if (Array.isArray(cfg.sourceGroups)) saveSourceGroups(cfg.sourceGroups);
+      if (cfg.settings) saveSettings(cfg.settings);
+      if (cfg.exclusions) saveExclusions(cfg.exclusions);
+      if (cfg.conduct) saveConduct(cfg.conduct);
+      if (cfg.lateReasons) saveLateReasons(cfg.lateReasons);
+      if (cfg.explainEnabled !== undefined) saveExplainEnabled(!!cfg.explainEnabled);
+      if (cfg.overrides) saveOverrides(cfg.overrides);
+    } finally { CONFIG_APPLYING = false; }
+  }
+  function syncConfigFromServer() {
+    db.collection('config').doc('main').get().then(function (snap) {
+      const cfg = snap.exists ? snap.data() : null;
+      if (cfg && Object.keys(cfg).length) {
+        applyConfig(cfg);
+        renderReport();
+        renderReportBody();
+      } else {
+        scheduleConfigSync();
+      }
+    }).catch(function () {});
+  }
+
+  // =====================================================================
+  // Dữ liệu phiếu theo năm trên Firestore
+  // =====================================================================
+  let DRIVE_YEARS_CACHE = null;
+  const YEAR_CHUNK_SIZE = 400000;
+  function driveYearOptionsHtml() {
+    if (!DRIVE_YEARS_CACHE) return '<option value="">(đang tải...)</option>';
+    if (!DRIVE_YEARS_CACHE.length) return '<option value="">(chưa có dữ liệu)</option>';
+    return DRIVE_YEARS_CACHE.map(function (file) {
+      return '<option value="' + esc(file.year) + '">Năm ' + esc(file.year) + ' · ' + Math.round((file.size || 0) / 1024) + ' KB</option>';
+    }).join('');
+  }
+  function listDataYears() {
+    return db.collection('dataYears').get().then(function (snap) {
+      const out = [];
+      snap.forEach(function (item) {
+        const value = item.data() || {};
+        if (value.count) out.push({ year: item.id, size: value.size || 0, updated: value.updated || '' });
+      });
+      out.sort(function (a, b) { return String(b.year).localeCompare(String(a.year)); });
+      return out;
+    });
+  }
+  function loadYearData(year, progress) {
+    const metaRef = db.collection('dataYears').doc(year);
+    return metaRef.get().then(function (meta) {
+      if (!meta.exists) throw new Error('Không tìm thấy dữ liệu năm ' + year + '.');
+      const chunkCount = Number(meta.data().chunks || 0);
+      const parts = [];
+      let chain = Promise.resolve();
+      for (let i = 0; i < chunkCount; i++) {
+        (function (index) {
+          chain = chain.then(function () {
+            return metaRef.collection('chunks').doc(String(index)).get().then(function (chunk) {
+              if (chunk.exists) parts.push(chunk.data().data || '');
+              if (progress) {
+                const pct = chunkCount ? Math.round((index + 1) / chunkCount * 100) : 100;
+                progress.update('Đang tải năm ' + year + ': ' + (index + 1) + ' / ' + chunkCount + ' khúc (' + pct + '%)...', pct);
+              }
+            });
+          });
+        })(i);
+      }
+      return chain.then(function () { return JSON.parse(parts.join('') || '{}'); });
+    });
+  }
+  function saveYearData(year, tickets, progress) {
+    const metaRef = db.collection('dataYears').doc(year);
+    let existing = [];
+    return loadYearData(year).catch(function () { return { tickets: [] }; }).then(function (old) {
+      existing = old.tickets || [];
+      const merged = mergeTickets(existing, tickets).tickets;
+      const text = JSON.stringify({ year: year, savedAt: new Date().toISOString(), tickets: merged });
+      const chunks = [];
+      for (let i = 0; i < text.length; i += YEAR_CHUNK_SIZE) chunks.push(text.slice(i, i + YEAR_CHUNK_SIZE));
+      return metaRef.get().then(function (oldMeta) {
+        const oldCount = oldMeta.exists ? Number(oldMeta.data().chunks || 0) : 0;
+        let chain = Promise.resolve();
+        chunks.forEach(function (chunk, index) {
+          chain = chain.then(function () {
+            return metaRef.collection('chunks').doc(String(index)).set({ data: chunk }).then(function () {
+              if (progress) {
+                const pct = Math.round((index + 1) / chunks.length * 100);
+                progress.update('Đang lưu năm ' + year + ': ' + (index + 1) + ' / ' + chunks.length + ' khúc (' + pct + '%)...', pct);
+              }
+            });
+          });
+        });
+        for (let i = chunks.length; i < oldCount; i++) {
+          chain = chain.then(function () { return metaRef.collection('chunks').doc(String(i)).delete().catch(function () {}); });
+        }
+        return chain.then(function () {
+          return metaRef.set({ year: year, count: merged.length, chunks: chunks.length, size: text.length, updated: new Date().toISOString() });
+        }).then(function () { return { year: year, count: merged.length }; });
+      });
+    });
+  }
+  function refreshDriveYearOptions() {
+    listDataYears().then(function (files) {
+      DRIVE_YEARS_CACHE = files || [];
+      const target = $('#driveYearQuick');
+      if (target) {
+        const current = target.value;
+        target.innerHTML = driveYearOptionsHtml();
+        if (current) target.value = current;
+      }
+      maybeAutoLoadYear();
+    }).catch(function () {});
+  }
+  function maybeAutoLoadYear() {
+    if (window.__autoYearDone || state.data) return;
+    if (!DRIVE_YEARS_CACHE || !DRIVE_YEARS_CACHE.length) return;
+    const currentYear = String(new Date().getFullYear());
+    const select = $('#driveYearQuick');
+    const found = DRIVE_YEARS_CACHE.filter(function (file) { return String(file.year) === currentYear; })[0];
+    if (found) {
+      window.__autoYearDone = true;
+      if (select) select.value = currentYear;
+      loadDriveYear(currentYear);
+    } else if (select && !select.value) {
+      select.value = DRIVE_YEARS_CACHE[0].year;
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();

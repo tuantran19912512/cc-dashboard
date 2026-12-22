@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nhận dữ liệu CC</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app" style="max-width:680px;margin:40px auto;padding:0 16px">
+    <h1 style="font-size:22px">Nhận dữ liệu từ CC</h1>
+    <p class="muted small" style="margin-top:0">Trang này tự lưu dữ liệu phiếu do bookmarklet gửi sang vào Firebase. Đừng đóng tab khi đang chạy.</p>
+    <div id="loginBox" class="hidden" style="margin:12px 0">
+      <button id="loginBtn" class="btn btn-primary" type="button">Đăng nhập bằng Google</button>
+    </div>
+    <div id="status" style="font-weight:600">Đang kết nối…</div>
+    <div style="height:10px;background:#e2e8f0;border-radius:6px;overflow:hidden;margin-top:10px">
+      <div id="bar" style="height:100%;width:0%;background:#2563eb;transition:width .3s"></div>
+    </div>
+    <div id="log" class="small muted" style="margin-top:10px"></div>
+  </div>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+  <script src="ingest.js"></script>
+</body>
+</html>
