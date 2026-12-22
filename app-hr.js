@@ -281,23 +281,23 @@ function normalizeHexColor(value) {
 }function hrShiftsPageHtml() {
   return '<div class="panel">' +
     '<div class="panel-head"><h3>Ca làm việc</h3><span class="chip" id="hrShiftCount"></span></div>' +
-    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:10px">' +
-      '<div><label class="small" for="hrShiftName">Tên ca *</label><input id="hrShiftName" type="text" placeholder="Ca sáng" style="width:100%"></div>' +
-      '<div><label class="small" for="hrShiftShort">Viết tắt</label><input id="hrShiftShort" type="text" placeholder="CS / HC / CC" style="width:100%"></div>' +
-      '<div><label class="small" for="hrShiftStart">Bắt đầu</label><input id="hrShiftStart" type="time" value="08:00" style="width:100%"></div>' +
-      '<div><label class="small" for="hrShiftEnd">Kết thúc</label><input id="hrShiftEnd" type="time" value="17:00" style="width:100%"></div>' +
-      '<div style="grid-column: 1 / -1"><label class="small" for="hrShiftColor">Màu</label>' +
-        '<div style="display:flex;gap:6px;align-items:center;margin-bottom:4px">' +
-          '<input id="hrShiftColor" type="color" value="#2563eb" style="width:44px;height:34px;padding:0;border-radius:8px">' +
-          '<input id="hrShiftColorHex" type="text" placeholder="#2563eb" style="flex:1">' +
-        '</div>' +
-        '<div id="hrColorSwatches" style="display:flex;gap:4px;flex-wrap:wrap">' +
-          ['#2563eb', '#0ea5e9', '#16a34a', '#f59e0b', '#dc2626', '#7c3aed', '#94a3b8', '#e6781e'].map(function (c) {
-            return '<button type="button" class="btn" data-swatch="' + c + '" title="' + c + '" style="width:22px;height:22px;padding:0;border-radius:6px;background:' + c + ';border:1px solid rgba(15,23,42,.15)"></button>';
-          }).join('') +
+    '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">' +
+      '<div style="width:170px"><label class="small" for="hrShiftName">Tên ca *</label><input id="hrShiftName" type="text" placeholder="Ca sáng" style="width:100%"></div>' +
+      '<div style="width:110px"><label class="small" for="hrShiftShort">Viết tắt</label><input id="hrShiftShort" type="text" placeholder="CS" style="width:100%"></div>' +
+      '<div style="width:110px"><label class="small" for="hrShiftStart">Bắt đầu</label><input id="hrShiftStart" type="time" value="08:00" style="width:100%"></div>' +
+      '<div style="width:110px"><label class="small" for="hrShiftEnd">Kết thúc</label><input id="hrShiftEnd" type="time" value="17:00" style="width:100%"></div>' +
+      '<div style="width:100px"><label class="small" for="hrShiftCapacity">Tối đa/ngày</label><input id="hrShiftCapacity" type="number" min="0" placeholder="0" style="width:100%"></div>' +
+      '<div><label class="small" for="hrShiftColor">Màu</label>' +
+        '<div style="display:flex;gap:6px;align-items:center">' +
+          '<input id="hrShiftColor" type="color" value="#2563eb" style="width:38px;height:36px;padding:0;border-radius:8px">' +
+          '<input id="hrShiftColorHex" type="text" placeholder="#2563eb" style="width:96px">' +
+          '<div id="hrColorSwatches" style="display:flex;gap:4px">' +
+            ['#2563eb', '#0ea5e9', '#16a34a', '#f59e0b', '#dc2626', '#7c3aed', '#94a3b8', '#e6781e'].map(function (c) {
+              return '<button type="button" class="btn" data-swatch="' + c + '" title="' + c + '" style="width:20px;height:20px;padding:0;border-radius:6px;background:' + c + ';border:1px solid rgba(15,23,42,.15)"></button>';
+            }).join('') +
+          '</div>' +
         '</div></div>' +
-      '<div><label class="small" for="hrShiftCapacity">Tối đa/ngày</label><input id="hrShiftCapacity" type="number" min="0" placeholder="0 = không giới hạn" style="width:100%"></div>' +
-      '<div style="display:flex;align-items:flex-end;gap:6px"><button type="button" class="btn btn-primary" id="hrShiftSave">Lưu</button><button type="button" class="btn btn-secondary" id="hrShiftReset">Mới</button></div>' +
+      '<div style="display:flex;gap:6px;margin-left:auto"><button type="button" class="btn btn-primary" id="hrShiftSave">Lưu</button><button type="button" class="btn btn-secondary" id="hrShiftReset">Mới</button></div>' +
     '</div>' +
     '<div class="table-scroll"><table class="data-table"><thead><tr><th>Viết tắt</th><th>Tên ca</th><th>Giờ</th><th>Màu</th><th>Tối đa/ngày</th><th></th></tr></thead><tbody id="hrShiftBody"><tr><td colspan="5">Đang tải...</td></tr></tbody></table></div>' +
   '</div>';
