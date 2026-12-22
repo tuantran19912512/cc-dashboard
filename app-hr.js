@@ -1127,10 +1127,12 @@ function hrAutoSchedule() {
     const group = weekendGroups[key];
     if (!group.length) return;
     const rotationPeople = employees.filter(function (emp) { return !(HR_SCHEDULE_SETTINGS.managerRule !== false && hrIsManager(emp)); });
-    rotationPeople.forEach(function (emp, empIndex) {
-      const day = group[(empIndex + groupIndex) % group.length];
+    if (!rotationPeople.length) return;
+    // Mỗi ngày T6/T7 chỉ 1 người OFF, xoay vòng qua mọi nhân viên.
+    group.forEach(function (day, dayIndex) {
+      const person = rotationPeople[(groupIndex * group.length + dayIndex) % rotationPeople.length];
       if (!weekendOff[day]) weekendOff[day] = {};
-      weekendOff[day][emp.id] = true;
+      weekendOff[day][person.id] = true;
     });
   });
   const sundayCfg = weekdayWorkersCfg[0];
