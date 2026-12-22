@@ -822,6 +822,11 @@ function hrAutoSchedule() {
   });
   if (!workShifts.length) { toast('Chưa có ca làm việc hợp lệ (ngoài OFF/P/CĐ/B/ca nửa).', 'warn'); return; }
   const offShift = HR_SHIFTS.filter(function (shift) { return normVi(shift.short || shift.name).replace(/\s+/g, '') === 'off'; })[0] || null;
+  const mainShifts = workShifts.filter(function (shift) {
+    const key = normVi(shift.short || shift.name).replace(/\s+/g, '');
+    return ['cs', 'hc', 'cc'].indexOf(key) >= 0;
+  });
+  const shiftPool = mainShifts.length ? mainShifts : workShifts;
   const dates = hrPeriodDates(HR_SCHEDULE_MONTH).filter(function (date) { return !hrIsTetHoliday(date); });
 
   // Mỗi nhân viên nghỉ đúng 1 ngày trong cụm cuối tuần (T6, T7, CN), xoay vòng ngày nghỉ.
@@ -836,16 +841,19 @@ function hrAutoSchedule() {
     const key = keyDate.getFullYear() + '-' + ('0' + (keyDate.getMonth() + 1)).slice(-2) + '-' + ('0' + keyDate.getDate()).slice(-2);
     (weekendGroups[key] = weekendGroups[key] || []).push(date);
   });
-  const weekendOff = {};
-  Object.keys(weekendGroups).sort().forEach(function (key, groupIndex) {
-    const group = weekendGroups[key];
-    if (group.length < 2) return;
-    const rotationPeople = employees.filter(function (emp) { return !hrIsManager(emp); });
-    rotationPeople.forEach(function (emp, empIndex) {
-      const day = group[(empIndex + groupIndex) % group.length];
-      if (!weekendOff[day]) weekendOff[day] = {};
-      weekendOff[day][emp.id] = true;
-    });
+  // Chủ nhật: chỉ 2 người làm (xoay vòng), còn lại OFF. T6/T7 làm bình thường.
+  const sundayWorkers = {};
+  const sundays = dates.filter(function (date) { return new Date(date + 'T00:00:00').getDay() === 0; });
+  const rotationPeople = employees.filter(function (emp) { return !hrIsManager(emp); });
+  sundays.forEach(function (date, weekIndex) {
+    sundayWorkers[date] = {};
+    if (rotationPeople.length <= 2) {
+      rotationPeople.forEach(function (emp) { sundayWorkers[date][emp.id] = true; });
+      return;
+    }
+    for (let k = 0; k < 2; k++) {
+      sundayWorkers[date][rotationPeople[(weekIndex * 2 + k) % rotationPeople.length].id] = true;
+    }
   });
 
   // Đếm số ca mỗi người đã làm từng loại để chia đều, xoay vòng.
@@ -876,14 +884,14 @@ function hrAutoSchedule() {
         }
         return;
       }
-      if (weekendOff[date] && weekendOff[date][emp.id]) {
+      if (sundayWorkers[date] && !sundayWorkers[date][emp.id]) {
         HR_SCHEDULE_DRAFT[date][emp.id] = offShift ? offShift.id : '';
         return;
       }
       const dowOfDate = new Date(date + 'T00:00:00').getDay();
       const forbidden = hrForbiddenShifts(emp.id, dowOfDate);
       let best = null;
-      workShifts.forEach(function (shift) {
+      shiftPool.forEach(function (shift) {
         if (forbidden.indexOf(shift.id) >= 0) return;
         const capacity = Number(shift.capacity) || 0;
         if (capacity && (dayCount[shift.id] || 0) >= capacity) return;
