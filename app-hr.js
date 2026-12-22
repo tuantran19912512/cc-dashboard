@@ -55,8 +55,10 @@ function hrPageBind(page) {
 
 // Quyền quản lý lịch: quản trị hoặc quản lý. Nhân viên chỉ xem + gửi yêu cầu.
 function canManageSchedule() {
+  if (state.previewAsStaff) return false;
   return !!(state.session && (state.session.role === 'admin' || state.session.role === 'manager'));
 }function hrIsAdmin() {
+  if (state.previewAsStaff) return false;
   return !!(state.session && state.session.role === 'admin');
 }
 

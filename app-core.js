@@ -20,6 +20,7 @@
     users: [],
     view: 'login',
     page: (function () { try { return localStorage.getItem('ccPage_v2') || 'ticket'; } catch (e) { return 'ticket'; } })(),
+    previewAsStaff: false,
     filters: { month: 'all', type: 'all', sla: 'all' },
     cmp: { a: '', b: '' },
     data: null,

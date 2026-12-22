@@ -703,6 +703,7 @@ function renderReport() {
       '<div class="topbar-actions">' +
         '<span class="user-chip"><span class="avatar">' + esc(initials(session.displayName || session.email)) + '</span>' +
           '<span>' + esc(session.email || 'Khách') + '</span></span>' +
+        '<button type="button" class="btn btn-ghost btn-sm" id="previewStaffBtn">' + (state.previewAsStaff ? '↩ Thoát xem nhân viên' : '👁 Xem như nhân viên') + '</button>' +
         '<button type="button" class="btn btn-ghost btn-sm" id="logoutBtn">Đổi tài khoản</button>' +
       '</div>' +
     '</div></header>' +
@@ -713,6 +714,8 @@ function renderReport() {
 
   const logoutBtn = $('#logoutBtn');
   if (logoutBtn) logoutBtn.addEventListener('click', signOutGoogle);
+    const previewBtn = $('#previewStaffBtn');
+    if (previewBtn) previewBtn.addEventListener('click', function () { state.previewAsStaff = !state.previewAsStaff; renderReport(); });
   if (state.page === 'ticket') {
   $('#monthSelect').addEventListener('change', function (event) { state.filters.month = event.target.value; renderReportBody(); });
   $('#typeSelect').addEventListener('change', function (event) { state.filters.type = event.target.value; renderReportBody(); });
