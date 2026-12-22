@@ -559,13 +559,33 @@ function hrBindHolidaysPage() {
 // Ràng buộc ca làm việc (vd: Tuấn thứ 2 không làm CC)
 // =====================================================================
 let HR_SHIFT_RULES = [];
-let HR_SCHEDULE_SETTINGS = { autoShiftIds: [], sundayWorkers: 2, managerRule: true };
+let HR_SCHEDULE_SETTINGS = { autoShiftIds: [], sundayWorkers: 2, managerRule: true, dailyCounts: {} };
+function openScheduleViewDialog() {
+  const grid = document.getElementById('hrSchedGrid');
+  if (!grid || !grid.querySelector('table')) { toast('Chưa có bảng lịch để xem.', 'warn'); return; }
+  const ui = openModal('schedViewModal', 1600);
+  ui.modal.style.padding = '10px';
+  ui.box.style.maxWidth = '97vw';
+  ui.box.style.width = '97vw';
+  ui.box.style.maxHeight = '94vh';
+  ui.box.innerHTML =
+    '<div style="display:flex;align-items:center;gap:10px"><h3 style="margin:0;flex:1">Toàn bảng ca - ' + esc(HR_SCHEDULE_MONTH) + '</h3>' +
+    '<button type="button" class="btn btn-secondary btn-sm" id="svPrint">🖨 In</button>' +
+    '<button type="button" class="btn btn-primary btn-sm" id="svClose">Đóng</button></div>' +
+    '<div class="table-scroll" id="svBody" style="max-height:80vh;overflow:auto"></div>';
+  const clone = grid.querySelector('table').cloneNode(true);
+  clone.querySelectorAll('select').forEach(function (select) { select.disabled = true; });
+  document.getElementById('svBody').appendChild(clone);
+  document.getElementById('svClose').onclick = function () { ui.modal.remove(); };
+  document.getElementById('svPrint').onclick = function () { window.print(); };
+}
 function openScheduleSettingsDialog() {
   const ui = openModal('scheduleSettingsModal', 640);
   ui.box.innerHTML =
     '<div style="display:flex;align-items:center;gap:10px"><h3 style="margin:0;flex:1">Quy tắc sắp lịch</h3><button type="button" class="btn btn-ghost btn-sm" id="ssClose">Đóng</button></div>' +
     '<p class="small muted" style="margin:0">Các quy tắc áp dụng khi bấm ⚡ Sắp tự động.</p>' +
     '<div><label class="small"><strong>Ca được dùng để sắp tự động</strong> (chỉ áp dụng ca làm việc thật)</label><div id="ssShifts" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:4px"></div></div>' +
+    '<div><label class="small"><strong>Số người mỗi ca mỗi ngày</strong> (0 = không giới hạn - ai dư ra sẽ OFF)</label><div id="ssCounts" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:4px"></div></div>' +
     '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px">' +
       '<div><label class="small" for="ssSunday">Số người trực Chủ nhật</label><input id="ssSunday" type="number" min="1" style="width:100%"></div>' +
       '<div style="display:flex;align-items:flex-end"><label class="small" style="display:flex;gap:6px;align-items:center"><input id="ssManager" type="checkbox"> Áp dụng quy tắc quản lý (CS, T7 làm, CN nghỉ)</label></div>' +
@@ -580,15 +600,26 @@ function openScheduleSettingsDialog() {
       const checked = configured.length ? configured.indexOf(shift.id) >= 0 : isMain;
       return '<label class="small" style="display:flex;gap:4px;align-items:center"><input type="checkbox" class="ss-shift" value="' + esc(shift.id) + '"' + (checked ? ' checked' : '') + '> ' + esc(shift.short || shift.name) + '</label>';
     }).join('');
+    const dailyCounts = HR_SCHEDULE_SETTINGS.dailyCounts || {};
+    document.getElementById('ssCounts').innerHTML = HR_SHIFTS.map(function (shift) {
+      return '<div style="display:flex;gap:6px;align-items:center"><span class="chip" style="min-width:52px;justify-content:center">' + esc(shift.short || shift.name) + '</span>' +
+        '<input type="number" min="0" class="ss-count" data-shift="' + esc(shift.id) + '" value="' + esc(String(dailyCounts[shift.id] || '')) + '" placeholder="0" style="width:80px"></div>';
+    }).join('');
     document.getElementById('ssSunday').value = HR_SCHEDULE_SETTINGS.sundayWorkers || 2;
     document.getElementById('ssManager').checked = HR_SCHEDULE_SETTINGS.managerRule !== false;
   });
   document.getElementById('ssSave').onclick = function () {
     const ids = Array.from(ui.box.querySelectorAll('.ss-shift')).filter(function (cb) { return cb.checked; }).map(function (cb) { return cb.value; });
+    const dailyCounts = {};
+    ui.box.querySelectorAll('.ss-count').forEach(function (input) {
+      const value = Number(input.value || 0);
+      if (value > 0) dailyCounts[input.getAttribute('data-shift')] = value;
+    });
     const next = {
       autoShiftIds: ids,
       sundayWorkers: Math.max(1, Number(document.getElementById('ssSunday').value) || 2),
-      managerRule: document.getElementById('ssManager').checked
+      managerRule: document.getElementById('ssManager').checked,
+      dailyCounts: dailyCounts
     };
     db.collection('config').doc('scheduleSettings').set(next, { merge: true }).then(function () {
       HR_SCHEDULE_SETTINGS = Object.assign({}, HR_SCHEDULE_SETTINGS, next);
@@ -674,6 +705,7 @@ function hrSchedulePageHtml() {
         '<button type="button" class="btn btn-primary" id="hrSchedAuto">⚡ Sắp tự động</button>' +
         '<button type="button" class="btn btn-secondary" id="hrSchedRules">🚫 Ràng buộc ca</button>' +
         '<button type="button" class="btn btn-secondary" id="hrSchedSettings">⚙ Quy tắc</button>' +
+        '<button type="button" class="btn btn-secondary" id="hrSchedView">🔍 Xem toàn bảng</button>' +
         '<button type="button" class="btn btn-secondary" id="hrSchedClear">Xóa lịch tháng</button>' +
         '<button type="button" class="btn btn-primary" id="hrSchedSave">💾 Lưu lịch</button>' +
       '</div></div>' +
@@ -939,14 +971,15 @@ function hrAutoSchedule() {
       let best = null;
       shiftPool.forEach(function (shift) {
         if (forbidden.indexOf(shift.id) >= 0) return;
-        const capacity = Number(shift.capacity) || 0;
+        const ruleCap = Number((HR_SCHEDULE_SETTINGS.dailyCounts || {})[shift.id] || 0);
+        const capacity = ruleCap || (Number(shift.capacity) || 0);
         if (capacity && (dayCount[shift.id] || 0) >= capacity) return;
         const own = empShiftCount[emp.id][shift.id] || 0;
         const cover = dayCount[shift.id] || 0;
         const score = own * 100 + cover;
         if (!best || score < best.score) best = { shift: shift, score: score };
       });
-      if (!best) return;
+      if (!best) { HR_SCHEDULE_DRAFT[date][emp.id] = offShift ? offShift.id : ''; return; }
       HR_SCHEDULE_DRAFT[date][emp.id] = best.shift.id;
       dayCount[best.shift.id]++;
       empShiftCount[emp.id][best.shift.id]++;
@@ -968,6 +1001,8 @@ function hrAutoSchedule() {
   if (rulesBtn) rulesBtn.addEventListener('click', openShiftRulesDialog);
   const settingsBtn = document.getElementById('hrSchedSettings');
   if (settingsBtn) settingsBtn.addEventListener('click', openScheduleSettingsDialog);
+  const viewBtn = document.getElementById('hrSchedView');
+  if (viewBtn) viewBtn.addEventListener('click', openScheduleViewDialog);
   document.getElementById('hrSchedSave').addEventListener('click', hrSaveSchedule);
   document.getElementById('hrSchedClear').addEventListener('click', function () {
     if (!confirm('Xóa toàn bộ lịch của tháng ' + HR_SCHEDULE_MONTH + '?')) return;
