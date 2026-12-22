@@ -203,3 +203,9 @@ body.nav-collapsed .nav-reopen { display: inline-block; }
 /* Làm sáng hàng/cột khi rê chuột trong bảng lịch */
 .hover-cell { outline: 2px solid rgba(37, 99, 235, .55); outline-offset: -2px; }
 tr.hover-row > td:first-child { background: #eef2ff; color: #1d4ed8; }
+
+/* Lưới lịch gọn: cột ngày sát nhau */
+#hrSchedGrid .data-table th { padding: 4px 2px; font-size: 10px; }
+#hrSchedGrid .data-table td { padding: 2px; }
+#hrSchedGrid td strong { font-size: 12px; }
+#hrSchedGrid select.sched-cell { min-width: 26px; }

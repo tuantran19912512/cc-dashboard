@@ -862,7 +862,7 @@ function hrRenderScheduleGrid() {
     if (!segments.length || segments[segments.length - 1].key !== key) segments.push({ key: key, count: 0 });
     segments[segments.length - 1].count++;
   });
-  let html = '<table class="data-table"><thead><tr><th rowspan="2" style="min-width:150px">Nhân viên</th>';
+  let html = '<table class="data-table"><thead><tr><th rowspan="2" style="min-width:112px">Nhân viên</th>';
   segments.forEach(function (segment) {
     html += '<th colspan="' + segment.count + '" style="text-align:center;background:#eef2ff">Tháng ' + Number(segment.key.slice(5)) + '/' + segment.key.slice(0, 4) + '</th>';
   });
@@ -873,7 +873,7 @@ function hrRenderScheduleGrid() {
     const weekend = dow === 0 || dow === 6;
     const holiday = hrIsHoliday(date);
     const thu = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][dow];
-    html += '<th style="min-width:54px;' + (holiday ? 'background:#fecaca;color:#991b1b;' : (weekend ? 'background:#f1f5f9;' : '')) + '">' + day + '<br><span style="font-weight:400;font-size:9px;color:#94a3b8">' + thu + '</span>' + (holiday ? ' 🎉' : '') + '</th>';
+    html += '<th style="min-width:26px;' + (holiday ? 'background:#fecaca;color:#991b1b;' : (weekend ? 'background:#f1f5f9;' : '')) + '">' + day + '<br><span style="font-weight:400;font-size:9px;color:#94a3b8">' + thu + '</span>' + (holiday ? ' 🎉' : '') + '</th>';
   });
   html += '</tr></thead><tbody>';
   employees.forEach(function (emp) {
@@ -900,7 +900,7 @@ function hrRenderScheduleGrid() {
               : '<span class="muted">·</span>') +
             '</td>';
         } else {
-          html += '<td' + (holiday ? ' style="background:#fff1f2"' : '') + '><select class="sched-cell" data-date="' + date + '" data-emp="' + emp.id + '" style="width:100%;min-width:48px;padding:3px;border-radius:6px;border:1px solid #d7dfeb;' + leftBar + 'background:' + tint + '">' +
+          html += '<td' + (holiday ? ' style="background:#fff1f2"' : '') + '><select class="sched-cell" data-date="' + date + '" data-emp="' + emp.id + '" style="width:100%;min-width:24px;padding:1px 2px;font-size:10px;border-radius:5px;border:1px solid #d7dfeb;' + leftBar + 'background:' + tint + '">' +
             '<option value=""></option>' +
             HR_SHIFTS.map(function (shift) {
               return '<option value="' + esc(shift.id) + '"' + (value === shift.id ? ' selected' : '') + '>' + esc(shift.short || shift.name) + '</option>';
