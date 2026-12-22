@@ -574,7 +574,17 @@ function openScheduleViewDialog() {
     '<button type="button" class="btn btn-primary btn-sm" id="svClose">Đóng</button></div>' +
     '<div class="table-scroll" id="svBody" style="max-height:80vh;overflow:auto"></div>';
   const clone = grid.querySelector('table').cloneNode(true);
-  clone.querySelectorAll('select').forEach(function (select) { select.disabled = true; });
+  // Thay dropdown bằng nhãn màu gọn - bỏ mũi tên cho dễ nhìn.
+  clone.querySelectorAll('select').forEach(function (select) {
+    const value = select.options[select.selectedIndex] ? select.options[select.selectedIndex].textContent : '';
+    const label = document.createElement('span');
+    label.textContent = value || '·';
+    const bg = select.style.background || '';
+    const borderLeft = select.style.borderLeft || '';
+    label.style.cssText = 'display:inline-block;min-width:40px;text-align:center;padding:2px 6px;border-radius:6px;font-size:12px;font-weight:600;' +
+      (bg ? 'background:' + bg + ';' : '') + (borderLeft ? borderLeft + ';' : '');
+    select.parentNode.replaceChild(label, select);
+  });
   document.getElementById('svBody').appendChild(clone);
   document.getElementById('svClose').onclick = function () { ui.modal.remove(); };
   document.getElementById('svPrint').onclick = function () { window.print(); };
