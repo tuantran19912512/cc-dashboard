@@ -209,3 +209,13 @@ tr.hover-row > td:first-child { background: #eef2ff; color: #1d4ed8; }
 #hrSchedGrid .data-table td { padding: 2px; }
 #hrSchedGrid td strong { font-size: 12px; }
 #hrSchedGrid select.sched-cell { min-width: 26px; }
+
+/* Ô ca: bỏ mũi tên dropdown, bấm cả ô để chọn */
+#hrSchedGrid select.sched-cell {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  text-align: center;
+  cursor: pointer;
+  text-align-last: center;
+}
