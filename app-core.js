@@ -236,14 +236,18 @@
   }
   function sideNavHtml(session) {
     const groups = [
-      { title: 'Quản lý nhân sự', items: [
+      { title: 'Quản lý nhân sự', items: (canManageSchedule() ? [
         { label: '👥 Danh sách nhân viên', action: 'page', target: 'hr-employees' },
         { label: '🗓 Sắp lịch làm việc', action: 'page', target: 'hr-schedule' },
         { label: '🔁 Đổi ca', action: 'page', target: 'hr-swap' },
         { label: '🌴 Xin nghỉ phép', action: 'page', target: 'hr-leave' },
         { label: '⏰ Cài đặt ca làm việc', action: 'page', target: 'hr-shifts' },
         { label: '🎉 Cài đặt nghỉ phép / nghỉ lễ', action: 'page', target: 'hr-holidays' }
-      ] },
+      ] : [
+        { label: '🗓 Lịch làm việc', action: 'page', target: 'hr-schedule' },
+        { label: '🔁 Đổi ca', action: 'page', target: 'hr-swap' },
+        { label: '🌴 Xin nghỉ phép', action: 'page', target: 'hr-leave' }
+      ]) },
       { title: 'Quản trị', items: (session.role === 'admin' ? [
         { label: '🔐 Người dùng truy cập', action: 'page', target: 'admin-users' }
       ] : []) },

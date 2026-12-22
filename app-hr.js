@@ -875,7 +875,8 @@ function hrRenderScheduleGrid() {
   });
   html += '</tr></thead><tbody>';
   employees.forEach(function (emp) {
-    html += '<tr><td><strong>' + esc(emp.name) + '</strong></td>';
+    const isMe = !!(state.session && emp.email && normVi(emp.email) === normVi(state.session.email));
+    html += '<tr' + (isMe ? ' style="background:#eff6ff"' : '') + '><td><strong>' + esc(emp.name) + '</strong>' + (isMe ? ' <span class="chip">Bạn</span>' : '') + '</td>';
     dates.forEach(function (date) {
       const dow = new Date(date + 'T00:00:00').getDay();
       const weekend = dow === 0 || dow === 6;
@@ -888,12 +889,22 @@ function hrRenderScheduleGrid() {
         const shiftColor = currentShift && currentShift.color ? currentShift.color : '';
         const tint = shiftColor ? shiftColor + '40' : '';
         const leftBar = shiftColor ? 'border-left:4px solid ' + shiftColor + ';font-weight:600;' : '';
-        html += '<td' + (holiday ? ' style="background:#fff1f2"' : '') + '><select class="sched-cell" data-date="' + date + '" data-emp="' + emp.id + '"' + (canManageSchedule() ? '' : ' disabled') + ' style="width:100%;min-width:48px;padding:3px;border-radius:6px;border:1px solid #d7dfeb;' + leftBar + 'background:' + tint + '">' +
-          '<option value=""></option>' +
-          HR_SHIFTS.map(function (shift) {
-            return '<option value="' + esc(shift.id) + '"' + (value === shift.id ? ' selected' : '') + '>' + esc(shift.short || shift.name) + '</option>';
-          }).join('') +
-        '</select></td>';
+        if (!canManageSchedule()) {
+          // Chế độ chỉ xem: hiện nhãn màu gọn, không có mũi tên dropdown.
+          const shiftLabel = currentShift ? String(currentShift.short || currentShift.name || '') : '';
+          html += '<td style="text-align:center' + (holiday ? ';background:#fff1f2' : '') + '">' +
+            (shiftLabel
+              ? '<span style="display:inline-block;min-width:36px;padding:1px 6px;border-radius:6px;font-size:11px;font-weight:700;background:' + (shiftColor ? shiftColor + '33' : '#eef2ff') + ';border-left:3px solid ' + (shiftColor || '#2563eb') + '">' + esc(shiftLabel) + '</span>'
+              : '<span class="muted">·</span>') +
+            '</td>';
+        } else {
+          html += '<td' + (holiday ? ' style="background:#fff1f2"' : '') + '><select class="sched-cell" data-date="' + date + '" data-emp="' + emp.id + '" style="width:100%;min-width:48px;padding:3px;border-radius:6px;border:1px solid #d7dfeb;' + leftBar + 'background:' + tint + '">' +
+            '<option value=""></option>' +
+            HR_SHIFTS.map(function (shift) {
+              return '<option value="' + esc(shift.id) + '"' + (value === shift.id ? ' selected' : '') + '>' + esc(shift.short || shift.name) + '</option>';
+            }).join('') +
+          '</select></td>';
+        }
       }
     });
     html += '</tr>';
