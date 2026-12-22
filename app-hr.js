@@ -1,0 +1,695 @@
+// app-hr.js - Quản lý nhân sự, sắp lịch làm việc, ca làm việc, nghỉ phép, quản trị người dùng.
+
+const HR_PAGE_TITLES = {
+  'admin-users': ['Người dùng truy cập', 'Cấp quyền tài khoản sử dụng dashboard'],
+  'hr-employees': ['Danh sách nhân viên', 'Thêm / sửa / xóa nhân sự của team'],
+  'hr-schedule': ['Sắp lịch làm việc', 'Sắp lịch tự động hoặc thủ công theo ca'],
+  'hr-swap': ['Đổi ca', 'Đổi ca làm việc giữa 2 nhân viên trong ngày'],
+  'hr-leave': ['Xin nghỉ phép', 'Đăng ký và duyệt nghỉ phép'],
+  'hr-shifts': ['Cài đặt ca làm việc', 'Khai báo các ca và khung giờ'],
+  'hr-holidays': ['Cài đặt nghỉ phép / nghỉ lễ', 'Số ngày phép năm và các ngày lễ'],
+  'ticket': ['Tổng hợp ticket hỗ trợ kỹ thuật', 'Chọn tháng/năm, loại phiếu rồi tải dữ liệu từ CC']
+};
+
+let HR_EMPLOYEES = [];
+let HR_SHIFTS = [];
+let HR_HOLIDAYS = [];
+let HR_USERS = [];
+let HR_LEAVES = [];
+let HR_SCHEDULE_MONTH = new Date().toISOString().slice(0, 7);
+
+function hrPageHtml(page) {
+  const info = HR_PAGE_TITLES[page] || ['Team kỹ thuật online', ''];
+  const head = '<div class="page-head">' +
+    '<div><span class="eyebrow">Quản lý</span>' +
+      '<h1>' + esc(info[0]) + '</h1>' +
+      '<p class="muted small" style="margin:0">' + esc(info[1]) + '</p></div>' +
+  '</div>';
+  let body = '';
+  if (page === 'admin-users') body = hrUsersHtml();
+  else if (page === 'hr-employees') body = hrEmployeesPageHtml();
+  else if (page === 'hr-shifts') body = hrShiftsPageHtml();
+  else if (page === 'hr-holidays') body = hrHolidaysPageHtml();
+  else if (page === 'hr-schedule') body = hrSchedulePageHtml();
+  else if (page === 'hr-swap') body = hrSwapPageHtml();
+  else if (page === 'hr-leave') body = hrLeavePageHtml();
+  else body = '<div class="panel empty-state"><span class="empty-icon">🗂</span><h3>Trang chưa có</h3><p class="small">Mục này sẽ được bổ sung ở bước sau.</p></div>';
+  return head + '<div id="hrBody">' + body + '</div>';
+}
+
+function hrPageBind(page) {
+  if (page === 'admin-users') { hrLoadUsers().then(hrRenderUsers); hrBindUsersPage(); }
+  else if (page === 'hr-employees') { hrLoadEmployees().then(hrRenderEmployees); hrBindEmployeesPage(); }
+  else if (page === 'hr-shifts') { hrLoadShifts().then(hrRenderShifts); hrBindShiftsPage(); }
+  else if (page === 'hr-holidays') { hrLoadHolidays().then(hrRenderHolidays); hrBindHolidaysPage(); }
+  else if (page === 'hr-schedule') { hrBindSchedulePage(); }
+  else if (page === 'hr-swap') { hrBindSwapPage(); }
+  else if (page === 'hr-leave') { hrBindLeavePage(); }
+}
+
+function hrIsAdmin() {
+  return !!(state.session && state.session.role === 'admin');
+}
+
+// =====================================================================
+// Người dùng truy cập (Admin)
+// =====================================================================
+function hrLoadUsers() {
+  return db.collection('users').get().then(function (snap) {
+    HR_USERS = [];
+    snap.forEach(function (docItem) {
+      HR_USERS.push(Object.assign({ email: docItem.id }, docItem.data()));
+    });
+    HR_USERS.sort(function (a, b) { return String(a.email).localeCompare(String(b.email)); });
+    state.users = HR_USERS;
+    return HR_USERS;
+  }).catch(function () { HR_USERS = []; return HR_USERS; });
+}
+function hrUsersHtml() {
+  if (!hrIsAdmin()) return '<div class="panel empty-state"><h3>Không có quyền</h3><p class="small">Chỉ quản trị viên mới xem được mục này.</p></div>';
+  return '<div class="panel">' +
+    '<div class="panel-head"><h3>Danh sách tài khoản</h3><span class="chip" id="hrUserCount"></span></div>' +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:10px">' +
+      '<div><label class="small" for="hrUserName">Họ tên</label><input id="hrUserName" type="text" style="width:100%"></div>' +
+      '<div><label class="small" for="hrUserEmail">Email *</label><input id="hrUserEmail" type="email" placeholder="ten@phongvu-care.vn" style="width:100%"></div>' +
+      '<div><label class="small" for="hrUserRole">Vai trò</label><select id="hrUserRole" class="select" style="width:100%"><option value="admin">Quản trị</option><option value="manager">Quản lý</option><option value="staff" selected>Nhân viên</option></select></div>' +
+      '<div><label class="small" for="hrUserStatus">Trạng thái</label><select id="hrUserStatus" class="select" style="width:100%"><option value="on">Hoạt động</option><option value="off">Khóa</option></select></div>' +
+      '<div style="display:flex;align-items:flex-end;gap:6px"><button type="button" class="btn btn-primary" id="hrUserSave">Lưu</button><button type="button" class="btn btn-secondary" id="hrUserReset">Mới</button></div>' +
+    '</div>' +
+    '<div class="table-scroll"><table class="data-table"><thead><tr><th>Email</th><th>Họ tên</th><th>Vai trò</th><th>Trạng thái</th><th></th></tr></thead><tbody id="hrUserBody"><tr><td colspan="5">Đang tải...</td></tr></tbody></table></div>' +
+  '</div>';
+}
+function hrRenderUsers() {
+  const body = document.getElementById('hrUserBody');
+  if (!body) return;
+  const count = document.getElementById('hrUserCount');
+  if (count) count.textContent = HR_USERS.length + ' tài khoản';
+  body.innerHTML = HR_USERS.map(function (user) {
+    return '<tr><td>' + esc(user.email) + '</td><td>' + esc(user.name || '') + '</td><td>' + esc(user.role || 'staff') + '</td>' +
+      '<td>' + (user.status === 'off' ? '<span class="chip chip-danger">Khóa</span>' : '<span class="chip chip-ok">Hoạt động</span>') + '</td>' +
+      '<td class="nowrap"><button type="button" class="btn btn-ghost btn-sm" data-hr-user-edit="' + esc(user.email) + '">Sửa</button>' +
+      '<button type="button" class="btn btn-ghost btn-sm" data-hr-user-del="' + esc(user.email) + '">Xóa</button></td></tr>';
+  }).join('') || '<tr><td colspan="5" class="muted">Chưa có tài khoản nào - mọi người trong domain đều dùng được.</td></tr>';
+  body.querySelectorAll('[data-hr-user-edit]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const user = HR_USERS.filter(function (x) { return x.email === btn.getAttribute('data-hr-user-edit'); })[0];
+      if (!user) return;
+      document.getElementById('hrUserName').value = user.name || '';
+      document.getElementById('hrUserEmail').value = user.email || '';
+      document.getElementById('hrUserRole').value = user.role || 'staff';
+      document.getElementById('hrUserStatus').value = user.status === 'off' ? 'off' : 'on';
+    });
+  });
+  body.querySelectorAll('[data-hr-user-del]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const email = btn.getAttribute('data-hr-user-del');
+      if (!confirm('Xóa quyền của ' + email + '?')) return;
+      db.collection('users').doc(email).delete().then(function () {
+        toast('Đã xóa ' + email + '.', 'ok');
+        return hrLoadUsers();
+      }).then(hrRenderUsers).catch(function (err) { toast(err.message, 'error'); });
+    });
+  });
+}
+function hrBindUsersPage() {
+  if (!hrIsAdmin()) return;
+  const save = document.getElementById('hrUserSave');
+  if (!save) return;
+  save.addEventListener('click', function () {
+    const email = String(document.getElementById('hrUserEmail').value || '').trim().toLowerCase();
+    const name = String(document.getElementById('hrUserName').value || '').trim();
+    const role = document.getElementById('hrUserRole').value;
+    const status = document.getElementById('hrUserStatus').value;
+    if (!email || email.indexOf('@') < 0) { toast('Email không hợp lệ.', 'warn'); return; }
+    db.collection('users').doc(email).set({ name: name, role: role, status: status, updatedAt: new Date().toISOString() }, { merge: true }).then(function () {
+      toast('Đã lưu quyền cho ' + email + '.', 'ok');
+      document.getElementById('hrUserEmail').value = '';
+      document.getElementById('hrUserName').value = '';
+      return hrLoadUsers();
+    }).then(hrRenderUsers).catch(function (err) { toast(err.message, 'error'); });
+  });
+  document.getElementById('hrUserReset').addEventListener('click', function () {
+    document.getElementById('hrUserEmail').value = '';
+    document.getElementById('hrUserName').value = '';
+    document.getElementById('hrUserRole').value = 'staff';
+    document.getElementById('hrUserStatus').value = 'on';
+  });
+}
+
+// =====================================================================
+// Danh sách nhân viên
+// =====================================================================
+function hrLoadEmployees() {
+  return db.collection('hrEmployees').get().then(function (snap) {
+    HR_EMPLOYEES = [];
+    snap.forEach(function (docItem) { HR_EMPLOYEES.push(Object.assign({ id: docItem.id }, docItem.data())); });
+    HR_EMPLOYEES.sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'vi'); });
+    return HR_EMPLOYEES;
+  }).catch(function () { HR_EMPLOYEES = []; return HR_EMPLOYEES; });
+}
+function hrEmployeesPageHtml() {
+  function field(id, label, type, extra) {
+    return '<div><label class="small" for="' + id + '">' + label + '</label><input id="' + id + '" type="' + type + '"' + (extra || '') + ' style="width:100%"></div>';
+  }
+  return '<div class="panel">' +
+    '<div class="panel-head"><h3>Nhân sự team</h3><span class="chip" id="hrEmpCount"></span></div>' +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:10px">' +
+      field('hrEmpCode', 'MSNV', 'text') + field('hrEmpName', 'Họ tên *', 'text') + field('hrEmpPhone', 'SĐT', 'text') +
+      field('hrEmpEmail', 'Email', 'email') + field('hrEmpPosition', 'Chức vụ', 'text') + field('hrEmpTeam', 'Nhóm / Team', 'text') +
+      field('hrEmpStart', 'Ngày vào làm', 'date') + field('hrEmpEnd', 'Ngày nghỉ việc', 'date') +
+      '<div><label class="small" for="hrEmpStatus">Trạng thái</label><select id="hrEmpStatus" class="select" style="width:100%"><option value="active">Đang làm</option><option value="inactive">Đã nghỉ</option></select></div>' +
+      '<div style="display:flex;align-items:flex-end;gap:6px"><button type="button" class="btn btn-primary" id="hrEmpSave">Lưu</button><button type="button" class="btn btn-secondary" id="hrEmpReset">Mới</button></div>' +
+    '</div>' +
+    '<div class="table-scroll"><table class="data-table"><thead><tr><th>MSNV</th><th>Họ tên</th><th>Chức vụ</th><th>Team</th><th>SĐT</th><th>Email</th><th>Vào làm</th><th>Nghỉ việc</th><th>Trạng thái</th><th></th></tr></thead><tbody id="hrEmpBody"><tr><td colspan="10">Đang tải...</td></tr></tbody></table></div>' +
+  '</div>';
+}
+function hrRenderEmployees() {
+  const body = document.getElementById('hrEmpBody');
+  if (!body) return;
+  const count = document.getElementById('hrEmpCount');
+  if (count) count.textContent = HR_EMPLOYEES.length + ' nhân viên';
+  body.innerHTML = HR_EMPLOYEES.map(function (emp) {
+    return '<tr><td>' + esc(emp.code || '') + '</td><td><strong>' + esc(emp.name || '') + '</strong></td>' +
+      '<td>' + esc(emp.position || '') + '</td><td>' + esc(emp.team || '') + '</td>' +
+      '<td>' + esc(emp.phone || '') + '</td><td>' + esc(emp.email || '') + '</td>' +
+      '<td class="nowrap">' + esc(emp.startDate || '') + '</td><td class="nowrap">' + esc(emp.endDate || '') + '</td>' +
+      '<td>' + (emp.status === 'inactive' ? '<span class="chip chip-warn">Đã nghỉ</span>' : '<span class="chip chip-ok">Đang làm</span>') + '</td>' +
+      '<td class="nowrap"><button type="button" class="btn btn-ghost btn-sm" data-hr-emp-edit="' + esc(emp.id) + '">Sửa</button>' +
+      '<button type="button" class="btn btn-ghost btn-sm" data-hr-emp-del="' + esc(emp.id) + '">Xóa</button></td></tr>';
+  }).join('') || '<tr><td colspan="10" class="muted">Chưa có nhân viên nào.</td></tr>';
+  body.querySelectorAll('[data-hr-emp-edit]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const emp = HR_EMPLOYEES.filter(function (x) { return x.id === btn.getAttribute('data-hr-emp-edit'); })[0];
+      if (!emp) return;
+      document.getElementById('hrEmpCode').value = emp.code || '';
+      document.getElementById('hrEmpName').value = emp.name || '';
+      document.getElementById('hrEmpPhone').value = emp.phone || '';
+      document.getElementById('hrEmpEmail').value = emp.email || '';
+      document.getElementById('hrEmpPosition').value = emp.position || '';
+      document.getElementById('hrEmpTeam').value = emp.team || '';
+      document.getElementById('hrEmpStart').value = emp.startDate || '';
+      document.getElementById('hrEmpEnd').value = emp.endDate || '';
+      document.getElementById('hrEmpStatus').value = emp.status || 'active';
+      document.getElementById('hrEmpSave').setAttribute('data-editing', emp.id);
+    });
+  });
+  body.querySelectorAll('[data-hr-emp-del]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const id = btn.getAttribute('data-hr-emp-del');
+      const emp = HR_EMPLOYEES.filter(function (x) { return x.id === id; })[0];
+      if (!confirm('Xóa nhân viên ' + ((emp && emp.name) || id) + '?')) return;
+      db.collection('hrEmployees').doc(id).delete().then(function () {
+        toast('Đã xóa.', 'ok');
+        return hrLoadEmployees();
+      }).then(hrRenderEmployees).catch(function (err) { toast(err.message, 'error'); });
+    });
+  });
+}
+function hrBindEmployeesPage() {
+  const saveBtn = document.getElementById('hrEmpSave');
+  if (!saveBtn) return;
+  saveBtn.addEventListener('click', function () {
+    const name = String(document.getElementById('hrEmpName').value || '').trim();
+    if (!name) { toast('Hãy nhập họ tên.', 'warn'); return; }
+    const data = {
+      code: String(document.getElementById('hrEmpCode').value || '').trim(),
+      name: name,
+      phone: String(document.getElementById('hrEmpPhone').value || '').trim(),
+      email: String(document.getElementById('hrEmpEmail').value || '').trim(),
+      position: String(document.getElementById('hrEmpPosition').value || '').trim(),
+      team: String(document.getElementById('hrEmpTeam').value || '').trim(),
+      startDate: String(document.getElementById('hrEmpStart').value || ''),
+      endDate: String(document.getElementById('hrEmpEnd').value || ''),
+      status: document.getElementById('hrEmpStatus').value,
+      updatedAt: new Date().toISOString()
+    };
+    const editingId = saveBtn.getAttribute('data-editing');
+    const op = editingId
+      ? db.collection('hrEmployees').doc(editingId).set(data, { merge: true })
+      : db.collection('hrEmployees').add(data);
+    op.then(function () {
+      toast('Đã lưu nhân viên ' + name + '.', 'ok');
+      saveBtn.removeAttribute('data-editing');
+      ['hrEmpCode', 'hrEmpName', 'hrEmpPhone', 'hrEmpEmail', 'hrEmpPosition', 'hrEmpTeam', 'hrEmpStart', 'hrEmpEnd'].forEach(function (id) { document.getElementById(id).value = ''; });
+      return hrLoadEmployees();
+    }).then(hrRenderEmployees).catch(function (err) { toast(err.message, 'error'); });
+  });
+  document.getElementById('hrEmpReset').addEventListener('click', function () {
+    saveBtn.removeAttribute('data-editing');
+    ['hrEmpCode', 'hrEmpName', 'hrEmpPhone', 'hrEmpEmail', 'hrEmpPosition', 'hrEmpTeam', 'hrEmpStart', 'hrEmpEnd'].forEach(function (id) { document.getElementById(id).value = ''; });
+  });
+}
+
+// =====================================================================
+// Cài đặt ca làm việc
+// =====================================================================
+function hrLoadShifts() {
+  return db.collection('shifts').get().then(function (snap) {
+    HR_SHIFTS = [];
+    snap.forEach(function (docItem) { HR_SHIFTS.push(Object.assign({ id: docItem.id }, docItem.data())); });
+    HR_SHIFTS.sort(function (a, b) { return String(a.start || '').localeCompare(String(b.start || '')); });
+    return HR_SHIFTS;
+  }).catch(function () { HR_SHIFTS = []; return HR_SHIFTS; });
+}
+function hrShiftsPageHtml() {
+  return '<div class="panel">' +
+    '<div class="panel-head"><h3>Ca làm việc</h3><span class="chip" id="hrShiftCount"></span></div>' +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:10px">' +
+      '<div><label class="small" for="hrShiftName">Tên ca *</label><input id="hrShiftName" type="text" placeholder="Ca sáng" style="width:100%"></div>' +
+      '<div><label class="small" for="hrShiftStart">Bắt đầu</label><input id="hrShiftStart" type="time" value="08:00" style="width:100%"></div>' +
+      '<div><label class="small" for="hrShiftEnd">Kết thúc</label><input id="hrShiftEnd" type="time" value="17:00" style="width:100%"></div>' +
+      '<div><label class="small" for="hrShiftColor">Màu</label><input id="hrShiftColor" type="color" value="#2563eb" style="width:100%;height:38px"></div>' +
+      '<div style="display:flex;align-items:flex-end;gap:6px"><button type="button" class="btn btn-primary" id="hrShiftSave">Lưu</button><button type="button" class="btn btn-secondary" id="hrShiftReset">Mới</button></div>' +
+    '</div>' +
+    '<div class="table-scroll"><table class="data-table"><thead><tr><th>Tên ca</th><th>Giờ</th><th>Màu</th><th></th></tr></thead><tbody id="hrShiftBody"><tr><td colspan="4">Đang tải...</td></tr></tbody></table></div>' +
+  '</div>';
+}
+function hrRenderShifts() {
+  const body = document.getElementById('hrShiftBody');
+  if (!body) return;
+  const count = document.getElementById('hrShiftCount');
+  if (count) count.textContent = HR_SHIFTS.length + ' ca';
+  body.innerHTML = HR_SHIFTS.map(function (shift) {
+    return '<tr><td><strong>' + esc(shift.name || '') + '</strong></td>' +
+      '<td>' + esc(shift.start || '') + ' - ' + esc(shift.end || '') + '</td>' +
+      '<td><span style="display:inline-block;width:18px;height:18px;border-radius:5px;background:' + esc(shift.color || '#2563eb') + '"></span> ' + esc(shift.color || '') + '</td>' +
+      '<td class="nowrap"><button type="button" class="btn btn-ghost btn-sm" data-hr-shift-edit="' + esc(shift.id) + '">Sửa</button>' +
+      '<button type="button" class="btn btn-ghost btn-sm" data-hr-shift-del="' + esc(shift.id) + '">Xóa</button></td></tr>';
+  }).join('') || '<tr><td colspan="4" class="muted">Chưa có ca nào.</td></tr>';
+  body.querySelectorAll('[data-hr-shift-edit]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const shift = HR_SHIFTS.filter(function (x) { return x.id === btn.getAttribute('data-hr-shift-edit'); })[0];
+      if (!shift) return;
+      document.getElementById('hrShiftName').value = shift.name || '';
+      document.getElementById('hrShiftStart').value = shift.start || '';
+      document.getElementById('hrShiftEnd').value = shift.end || '';
+      document.getElementById('hrShiftColor').value = shift.color || '#2563eb';
+      document.getElementById('hrShiftSave').setAttribute('data-editing', shift.id);
+    });
+  });
+  body.querySelectorAll('[data-hr-shift-del]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const id = btn.getAttribute('data-hr-shift-del');
+      if (!confirm('Xóa ca này?')) return;
+      db.collection('shifts').doc(id).delete().then(function () { toast('Đã xóa ca.', 'ok'); return hrLoadShifts(); }).then(hrRenderShifts).catch(function (err) { toast(err.message, 'error'); });
+    });
+  });
+}
+function hrBindShiftsPage() {
+  const saveBtn = document.getElementById('hrShiftSave');
+  if (!saveBtn) return;
+  saveBtn.addEventListener('click', function () {
+    const name = String(document.getElementById('hrShiftName').value || '').trim();
+    if (!name) { toast('Hãy nhập tên ca.', 'warn'); return; }
+    const data = {
+      name: name,
+      start: document.getElementById('hrShiftStart').value || '',
+      end: document.getElementById('hrShiftEnd').value || '',
+      color: document.getElementById('hrShiftColor').value || '#2563eb',
+      updatedAt: new Date().toISOString()
+    };
+    const editingId = saveBtn.getAttribute('data-editing');
+    const op = editingId ? db.collection('shifts').doc(editingId).set(data, { merge: true }) : db.collection('shifts').add(data);
+    op.then(function () {
+      toast('Đã lưu ca ' + name + '.', 'ok');
+      saveBtn.removeAttribute('data-editing');
+      document.getElementById('hrShiftName').value = '';
+      return hrLoadShifts();
+    }).then(hrRenderShifts).catch(function (err) { toast(err.message, 'error'); });
+  });
+  document.getElementById('hrShiftReset').addEventListener('click', function () {
+    saveBtn.removeAttribute('data-editing');
+    document.getElementById('hrShiftName').value = '';
+  });
+}
+
+// =====================================================================
+// Cài đặt nghỉ phép / nghỉ lễ
+// =====================================================================
+function hrLoadHolidays() {
+  return Promise.all([
+    db.collection('holidays').get(),
+    db.collection('config').doc('leaveSettings').get()
+  ]).then(function (results) {
+    HR_HOLIDAYS = [];
+    results[0].forEach(function (docItem) { HR_HOLIDAYS.push(Object.assign({ id: docItem.id }, docItem.data())); });
+    HR_HOLIDAYS.sort(function (a, b) { return String(a.date || '').localeCompare(String(b.date || '')); });
+    HR_LEAVE_SETTINGS = results[1].exists ? results[1].data() : { annualDays: 12 };
+    return HR_HOLIDAYS;
+  }).catch(function () { HR_HOLIDAYS = []; HR_LEAVE_SETTINGS = { annualDays: 12 }; return HR_HOLIDAYS; });
+}
+let HR_LEAVE_SETTINGS = { annualDays: 12 };
+function hrHolidaysPageHtml() {
+  return '<div class="panel">' +
+    '<div class="panel-head"><h3>Ngày nghỉ lễ</h3><span class="chip" id="hrHolidayCount"></span></div>' +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:10px">' +
+      '<div><label class="small" for="hrHolidayDate">Ngày *</label><input id="hrHolidayDate" type="date" style="width:100%"></div>' +
+      '<div><label class="small" for="hrHolidayName">Tên ngày lễ</label><input id="hrHolidayName" type="text" placeholder="Tết dương lịch" style="width:100%"></div>' +
+      '<div style="display:flex;align-items:flex-end"><button type="button" class="btn btn-primary" id="hrHolidayAdd">Thêm ngày lễ</button></div>' +
+    '</div>' +
+    '<div class="table-scroll"><table class="data-table"><thead><tr><th>Ngày</th><th>Tên</th><th></th></tr></thead><tbody id="hrHolidayBody"><tr><td colspan="3">Đang tải...</td></tr></tbody></table></div>' +
+  '</div>' +
+  '<div class="panel">' +
+    '<div class="panel-head"><h3>Cài đặt nghỉ phép</h3></div>' +
+    '<div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">' +
+      '<div><label class="small" for="hrAnnualDays">Số ngày phép mỗi năm</label><input id="hrAnnualDays" type="number" min="0" step="0.5" style="width:140px"></div>' +
+      '<button type="button" class="btn btn-primary" id="hrSaveLeaveSettings">Lưu cài đặt</button>' +
+    '</div>' +
+    '<p class="small muted" style="margin:8px 0 0">Ngày lễ được tính là ngày nghỉ khi sắp lịch tự động.</p>' +
+  '</div>';
+}
+function hrRenderHolidays() {
+  const body = document.getElementById('hrHolidayBody');
+  if (body) {
+    const count = document.getElementById('hrHolidayCount');
+    if (count) count.textContent = HR_HOLIDAYS.length + ' ngày';
+    body.innerHTML = HR_HOLIDAYS.map(function (holiday) {
+      return '<tr><td>' + esc(holiday.date || '') + '</td><td>' + esc(holiday.name || '') + '</td>' +
+        '<td><button type="button" class="btn btn-ghost btn-sm" data-hr-holiday-del="' + esc(holiday.id) + '">Xóa</button></td></tr>';
+    }).join('') || '<tr><td colspan="3" class="muted">Chưa có ngày lễ nào.</td></tr>';
+    body.querySelectorAll('[data-hr-holiday-del]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        db.collection('holidays').doc(btn.getAttribute('data-hr-holiday-del')).delete().then(function () { toast('Đã xóa ngày lễ.', 'ok'); return hrLoadHolidays(); }).then(hrRenderHolidays).catch(function (err) { toast(err.message, 'error'); });
+      });
+    });
+  }
+  const annual = document.getElementById('hrAnnualDays');
+  if (annual) annual.value = HR_LEAVE_SETTINGS.annualDays;
+}
+function hrBindHolidaysPage() {
+  const add = document.getElementById('hrHolidayAdd');
+  if (!add) return;
+  add.addEventListener('click', function () {
+    const date = document.getElementById('hrHolidayDate').value;
+    if (!date) { toast('Hãy chọn ngày.', 'warn'); return; }
+    db.collection('holidays').add({ date: date, name: String(document.getElementById('hrHolidayName').value || '').trim() }).then(function () {
+      toast('Đã thêm ngày lễ.', 'ok');
+      document.getElementById('hrHolidayDate').value = '';
+      document.getElementById('hrHolidayName').value = '';
+      return hrLoadHolidays();
+    }).then(hrRenderHolidays).catch(function (err) { toast(err.message, 'error'); });
+  });
+  document.getElementById('hrSaveLeaveSettings').addEventListener('click', function () {
+    const annualDays = Number(document.getElementById('hrAnnualDays').value || 0);
+    db.collection('config').doc('leaveSettings').set({ annualDays: annualDays }, { merge: true }).then(function () {
+      HR_LEAVE_SETTINGS = { annualDays: annualDays };
+      toast('Đã lưu cài đặt nghỉ phép.', 'ok');
+    }).catch(function (err) { toast(err.message, 'error'); });
+  });
+}
+
+// =====================================================================
+// Sắp lịch làm việc
+// =====================================================================
+let HR_SCHEDULE_DRAFT = {};
+let HR_SCHEDULE_SAVED = {};
+let HR_SCHEDULE_CHANGED = {};
+
+function hrSchedulePageHtml() {
+  return '<div class="panel">' +
+    '<div class="panel-head"><h3>Lịch làm việc tháng</h3>' +
+      '<div style="display:flex;gap:8px;align-items:center;margin-left:auto;flex-wrap:wrap">' +
+        '<input type="month" id="hrSchedMonth" value="' + esc(HR_SCHEDULE_MONTH) + '">' +
+        '<button type="button" class="btn btn-primary" id="hrSchedAuto">⚡ Sắp tự động</button>' +
+        '<button type="button" class="btn btn-secondary" id="hrSchedClear">Xóa lịch tháng</button>' +
+        '<button type="button" class="btn btn-primary" id="hrSchedSave">💾 Lưu lịch</button>' +
+      '</div></div>' +
+    '<p class="small muted" style="margin:0 0 10px">Chọn ca cho từng nhân viên/ngày (thủ công) hoặc bấm Sắp tự động để chia đều nhân viên vào các ca cho các ngày làm việc. Cuối tuần và ngày lễ được để trống.</p>' +
+    '<div class="table-scroll" id="hrSchedGrid"><p class="muted small">Đang tải...</p></div>' +
+  '</div>';
+}
+
+function hrMonthDates(month) {
+  const parts = String(month).split('-').map(Number);
+  const days = new Date(parts[0], parts[1], 0).getDate();
+  const out = [];
+  for (let day = 1; day <= days; day++) {
+    out.push(month + '-' + (day < 10 ? '0' + day : day));
+  }
+  return out;
+}
+
+function hrLoadSchedule(month) {
+  const dates = hrMonthDates(month);
+  const first = dates[0];
+  const last = dates[dates.length - 1];
+  return Promise.all([hrLoadEmployees(), hrLoadShifts(), hrLoadHolidays()]).then(function () {
+    return db.collection('schedules')
+      .where(firebase.firestore.FieldPath.documentId(), '>=', first)
+      .where(firebase.firestore.FieldPath.documentId(), '<=', last)
+      .get();
+  }).then(function (snap) {
+    HR_SCHEDULE_SAVED = {};
+    HR_SCHEDULE_DRAFT = {};
+    HR_SCHEDULE_CHANGED = {};
+    snap.forEach(function (docItem) {
+      HR_SCHEDULE_SAVED[docItem.id] = (docItem.data() || {}).assign || {};
+      HR_SCHEDULE_DRAFT[docItem.id] = Object.assign({}, HR_SCHEDULE_SAVED[docItem.id]);
+    });
+    return true;
+  }).catch(function () { HR_SCHEDULE_SAVED = {}; HR_SCHEDULE_DRAFT = {}; return false; });
+}
+
+function hrIsHoliday(dateStr) {
+  return HR_HOLIDAYS.some(function (holiday) { return holiday.date === dateStr; });
+}
+
+function hrRenderScheduleGrid() {
+  const grid = document.getElementById('hrSchedGrid');
+  if (!grid) return;
+  const dates = hrMonthDates(HR_SCHEDULE_MONTH);
+  const employees = HR_EMPLOYEES.filter(function (emp) { return emp.status !== 'inactive'; });
+  if (!employees.length || !HR_SHIFTS.length) {
+    grid.innerHTML = '<p class="muted small">Cần có nhân viên và ca làm việc trước khi sắp lịch.</p>';
+    return;
+  }
+  let html = '<table class="data-table"><thead><tr><th style="min-width:150px">Nhân viên</th>';
+  dates.forEach(function (date) {
+    const day = Number(date.slice(8));
+    const dow = new Date(date + 'T00:00:00').getDay();
+    const weekend = dow === 0 || dow === 6;
+    const holiday = hrIsHoliday(date);
+    html += '<th style="min-width:54px;' + ((weekend || holiday) ? 'background:#fef2f2;' : '') + '">' + day + (holiday ? ' 🎉' : '') + '</th>';
+  });
+  html += '</tr></thead><tbody>';
+  employees.forEach(function (emp) {
+    html += '<tr><td><strong>' + esc(emp.name) + '</strong></td>';
+    dates.forEach(function (date) {
+      const dow = new Date(date + 'T00:00:00').getDay();
+      const weekend = dow === 0 || dow === 6;
+      const holiday = hrIsHoliday(date);
+      const value = (HR_SCHEDULE_DRAFT[date] || {})[emp.id] || '';
+      if (weekend || holiday) {
+        html += '<td style="background:#f8fafc;text-align:center" class="muted small">—</td>';
+      } else {
+        html += '<td><select class="sched-cell" data-date="' + date + '" data-emp="' + emp.id + '" style="width:100%;min-width:48px;padding:3px;border-radius:6px;border:1px solid #d7dfeb">' +
+          '<option value=""></option>' +
+          HR_SHIFTS.map(function (shift) {
+            return '<option value="' + esc(shift.id) + '"' + (value === shift.id ? ' selected' : '') + '>' + esc(shift.name) + '</option>';
+          }).join('') +
+        '</select></td>';
+      }
+    });
+    html += '</tr>';
+  });
+  html += '</tbody></table>';
+  grid.innerHTML = html;
+  grid.querySelectorAll('.sched-cell').forEach(function (select) {
+    select.addEventListener('change', function () {
+      const date = select.getAttribute('data-date');
+      const empId = select.getAttribute('data-emp');
+      if (!HR_SCHEDULE_DRAFT[date]) HR_SCHEDULE_DRAFT[date] = {};
+      HR_SCHEDULE_DRAFT[date][empId] = select.value;
+      HR_SCHEDULE_CHANGED[date] = true;
+    });
+  });
+}
+
+function hrSaveSchedule() {
+  const dates = Object.keys(HR_SCHEDULE_CHANGED);
+  if (!dates.length) { toast('Chưa có thay đổi nào cần lưu.', 'warn'); return; }
+  let chain = Promise.resolve();
+  dates.forEach(function (date) {
+    chain = chain.then(function () {
+      return db.collection('schedules').doc(date).set({ date: date, assign: HR_SCHEDULE_DRAFT[date] || {}, updatedAt: new Date().toISOString() }, { merge: true });
+    });
+  });
+  chain.then(function () {
+    HR_SCHEDULE_CHANGED = {};
+    toast('Đã lưu lịch ' + dates.length + ' ngày.', 'ok');
+    return hrLoadSchedule(HR_SCHEDULE_MONTH);
+  }).then(hrRenderScheduleGrid).catch(function (err) { toast(err.message, 'error'); });
+}
+
+function hrAutoSchedule() {
+  if (!HR_EMPLOYEES.length || !HR_SHIFTS.length) { toast('Cần có nhân viên và ca làm việc.', 'warn'); return; }
+  const employees = HR_EMPLOYEES.filter(function (emp) { return emp.status !== 'inactive'; });
+  const dates = hrMonthDates(HR_SCHEDULE_MONTH);
+  dates.forEach(function (date) {
+    const dow = new Date(date + 'T00:00:00').getDay();
+    if (dow === 0 || dow === 6 || hrIsHoliday(date)) return;
+    if (!HR_SCHEDULE_DRAFT[date]) HR_SCHEDULE_DRAFT[date] = {};
+    employees.forEach(function (emp, index) {
+      if (HR_SCHEDULE_DRAFT[date][emp.id]) return;
+      const shift = HR_SHIFTS[index % HR_SHIFTS.length];
+      HR_SCHEDULE_DRAFT[date][emp.id] = shift ? shift.id : '';
+    });
+    HR_SCHEDULE_CHANGED[date] = true;
+  });
+  hrRenderScheduleGrid();
+  toast('Đã sắp tự động - kiểm tra rồi bấm Lưu lịch.', 'ok');
+}
+
+function hrBindSchedulePage() {
+  const monthInput = document.getElementById('hrSchedMonth');
+  if (!monthInput) return;
+  hrLoadSchedule(HR_SCHEDULE_MONTH).then(hrRenderScheduleGrid);
+  monthInput.addEventListener('change', function () {
+    HR_SCHEDULE_MONTH = monthInput.value;
+    hrLoadSchedule(HR_SCHEDULE_MONTH).then(hrRenderScheduleGrid);
+  });
+  document.getElementById('hrSchedAuto').addEventListener('click', hrAutoSchedule);
+  document.getElementById('hrSchedSave').addEventListener('click', hrSaveSchedule);
+  document.getElementById('hrSchedClear').addEventListener('click', function () {
+    if (!confirm('Xóa toàn bộ lịch của tháng ' + HR_SCHEDULE_MONTH + '?')) return;
+    hrMonthDates(HR_SCHEDULE_MONTH).forEach(function (date) {
+      HR_SCHEDULE_DRAFT[date] = {};
+      HR_SCHEDULE_CHANGED[date] = true;
+    });
+    hrRenderScheduleGrid();
+    toast('Đã xóa lịch trên màn hình - bấm Lưu lịch để ghi lên Firebase.', 'warn');
+  });
+}
+
+// =====================================================================
+// Đổi ca
+// =====================================================================
+function hrSwapPageHtml() {
+  const today = new Date().toISOString().slice(0, 10);
+  return '<div class="panel">' +
+    '<div class="panel-head"><h3>Đổi ca giữa 2 nhân viên</h3></div>' +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-bottom:10px">' +
+      '<div><label class="small" for="hrSwapDate">Ngày</label><input id="hrSwapDate" type="date" value="' + today + '" style="width:100%"></div>' +
+      '<div><label class="small" for="hrSwapA">Nhân viên A</label><select id="hrSwapA" class="select" style="width:100%"></select></div>' +
+      '<div><label class="small" for="hrSwapB">Nhân viên B</label><select id="hrSwapB" class="select" style="width:100%"></select></div>' +
+      '<div style="display:flex;align-items:flex-end;gap:6px"><button type="button" class="btn btn-primary" id="hrSwapRun">🔁 Đổi ca</button></div>' +
+    '</div>' +
+    '<div id="hrSwapInfo" class="small muted"></div>' +
+  '</div>';
+}
+function hrBindSwapPage() {
+  const selectA = document.getElementById('hrSwapA');
+  if (!selectA) return;
+  hrLoadEmployees().then(function (employees) {
+    const options = employees.filter(function (emp) { return emp.status !== 'inactive'; }).map(function (emp) {
+      return '<option value="' + esc(emp.id) + '">' + esc(emp.name) + '</option>';
+    }).join('');
+    document.getElementById('hrSwapA').innerHTML = options;
+    document.getElementById('hrSwapB').innerHTML = options;
+  });
+  document.getElementById('hrSwapRun').addEventListener('click', function () {
+    const date = document.getElementById('hrSwapDate').value;
+    const a = document.getElementById('hrSwapA').value;
+    const b = document.getElementById('hrSwapB').value;
+    if (!date || !a || !b) { toast('Chọn đủ ngày và 2 nhân viên.', 'warn'); return; }
+    if (a === b) { toast('Chọn 2 nhân viên khác nhau.', 'warn'); return; }
+    const ref = db.collection('schedules').doc(date);
+    ref.get().then(function (snap) {
+      const assign = (snap.exists && snap.data().assign) || {};
+      const shiftA = assign[a] || '';
+      const shiftB = assign[b] || '';
+      if (!shiftA && !shiftB) { toast('Cả 2 không có ca trong ngày này.', 'warn'); return; }
+      assign[a] = shiftB;
+      assign[b] = shiftA;
+      return ref.set({ date: date, assign: assign, updatedAt: new Date().toISOString() }, { merge: true }).then(function () {
+        document.getElementById('hrSwapInfo').textContent = 'Đã đổi ca ngày ' + date + '.';
+        toast('Đã đổi ca thành công.', 'ok');
+      });
+    }).catch(function (err) { toast(err.message, 'error'); });
+  });
+}
+
+// =====================================================================
+// Xin nghỉ phép
+// =====================================================================
+function hrLeavePageHtml() {
+  return '<div class="panel">' +
+    '<div class="panel-head"><h3>Đăng ký nghỉ phép</h3></div>' +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:10px">' +
+      '<div><label class="small" for="hrLeaveEmp">Nhân viên *</label><select id="hrLeaveEmp" class="select" style="width:100%"></select></div>' +
+      '<div><label class="small" for="hrLeaveType">Loại nghỉ</label><select id="hrLeaveType" class="select" style="width:100%"><option value="annual">Phép năm</option><option value="unpaid">Nghỉ không lương</option><option value="holiday">Nghỉ lễ</option><option value="other">Khác</option></select></div>' +
+      '<div><label class="small" for="hrLeaveFrom">Từ ngày</label><input id="hrLeaveFrom" type="date" style="width:100%"></div>' +
+      '<div><label class="small" for="hrLeaveTo">Đến ngày</label><input id="hrLeaveTo" type="date" style="width:100%"></div>' +
+      '<div><label class="small" for="hrLeaveReason">Lý do</label><input id="hrLeaveReason" type="text" style="width:100%"></div>' +
+      '<div style="display:flex;align-items:flex-end"><button type="button" class="btn btn-primary" id="hrLeaveSubmit">Gửi đơn</button></div>' +
+    '</div>' +
+    '<div class="table-scroll"><table class="data-table"><thead><tr><th>Nhân viên</th><th>Loại</th><th>Từ</th><th>Đến</th><th>Lý do</th><th>Trạng thái</th><th></th></tr></thead><tbody id="hrLeaveBody"><tr><td colspan="7">Đang tải...</td></tr></tbody></table></div>' +
+  '</div>';
+}
+const HR_LEAVE_TYPES = { annual: 'Phép năm', unpaid: 'Không lương', holiday: 'Nghỉ lễ', other: 'Khác' };
+function hrLoadLeaves() {
+  return db.collection('leaves').get().then(function (snap) {
+    HR_LEAVES = [];
+    snap.forEach(function (docItem) { HR_LEAVES.push(Object.assign({ id: docItem.id }, docItem.data())); });
+    HR_LEAVES.sort(function (a, b) { return String(b.from || '').localeCompare(String(a.from || '')); });
+    return HR_LEAVES;
+  }).catch(function () { HR_LEAVES = []; return HR_LEAVES; });
+}
+function hrRenderLeaves() {
+  const body = document.getElementById('hrLeaveBody');
+  if (!body) return;
+  body.innerHTML = HR_LEAVES.map(function (leave) {
+    return '<tr><td><strong>' + esc(leave.employeeName || '') + '</strong></td>' +
+      '<td>' + esc(HR_LEAVE_TYPES[leave.type] || leave.type || '') + '</td>' +
+      '<td class="nowrap">' + esc(leave.from || '') + '</td><td class="nowrap">' + esc(leave.to || '') + '</td>' +
+      '<td>' + esc(leave.reason || '') + '</td>' +
+      '<td>' + (leave.status === 'approved' ? '<span class="chip chip-ok">Đã duyệt</span>' : leave.status === 'rejected' ? '<span class="chip chip-danger">Từ chối</span>' : '<span class="chip chip-warn">Chờ duyệt</span>') + '</td>' +
+      '<td class="nowrap">' +
+        (leave.status === 'pending' ? '<button type="button" class="btn btn-ghost btn-sm" data-hr-leave-ok="' + esc(leave.id) + '">Duyệt</button>' +
+        '<button type="button" class="btn btn-ghost btn-sm" data-hr-leave-no="' + esc(leave.id) + '">Từ chối</button>' : '') +
+        '<button type="button" class="btn btn-ghost btn-sm" data-hr-leave-del="' + esc(leave.id) + '">Xóa</button></td></tr>';
+  }).join('') || '<tr><td colspan="7" class="muted">Chưa có đơn nghỉ phép nào.</td></tr>';
+  const setStatus = function (id, status) {
+    db.collection('leaves').doc(id).set({ status: status, decidedAt: new Date().toISOString() }, { merge: true }).then(function () { return hrLoadLeaves(); }).then(hrRenderLeaves).catch(function (err) { toast(err.message, 'error'); });
+  };
+  body.querySelectorAll('[data-hr-leave-ok]').forEach(function (btn) { btn.addEventListener('click', function () { setStatus(btn.getAttribute('data-hr-leave-ok'), 'approved'); }); });
+  body.querySelectorAll('[data-hr-leave-no]').forEach(function (btn) { btn.addEventListener('click', function () { setStatus(btn.getAttribute('data-hr-leave-no'), 'rejected'); }); });
+  body.querySelectorAll('[data-hr-leave-del]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      if (!confirm('Xóa đơn nghỉ này?')) return;
+      db.collection('leaves').doc(btn.getAttribute('data-hr-leave-del')).delete().then(function () { return hrLoadLeaves(); }).then(hrRenderLeaves).catch(function (err) { toast(err.message, 'error'); });
+    });
+  });
+}
+function hrBindLeavePage() {
+  const emp = document.getElementById('hrLeaveEmp');
+  if (!emp) return;
+  hrLoadEmployees().then(function (employees) {
+    emp.innerHTML = employees.filter(function (e) { return e.status !== 'inactive'; }).map(function (e) {
+      return '<option value="' + esc(e.id) + '">' + esc(e.name) + '</option>';
+    }).join('');
+  });
+  hrLoadLeaves().then(hrRenderLeaves);
+  document.getElementById('hrLeaveSubmit').addEventListener('click', function () {
+    const employeeId = emp.value;
+    const employee = HR_EMPLOYEES.filter(function (e) { return e.id === employeeId; })[0];
+    const from = document.getElementById('hrLeaveFrom').value;
+    const to = document.getElementById('hrLeaveTo').value || from;
+    if (!employeeId || !from) { toast('Chọn nhân viên và ngày bắt đầu.', 'warn'); return; }
+    db.collection('leaves').add({
+      employeeId: employeeId,
+      employeeName: employee ? employee.name : '',
+      type: document.getElementById('hrLeaveType').value,
+      from: from,
+      to: to,
+      reason: String(document.getElementById('hrLeaveReason').value || '').trim(),
+      status: 'pending',
+      createdAt: new Date().toISOString()
+    }).then(function () {
+      toast('Đã gửi đơn nghỉ phép.', 'ok');
+      document.getElementById('hrLeaveReason').value = '';
+      return hrLoadLeaves();
+    }).then(hrRenderLeaves).catch(function (err) { toast(err.message, 'error'); });
+  });
+}
+

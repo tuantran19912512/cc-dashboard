@@ -17,7 +17,9 @@
 
   const state = {
     session: null,
+    users: [],
     view: 'login',
+    page: (function () { try { return localStorage.getItem('ccPage_v2') || 'ticket'; } catch (e) { return 'ticket'; } })(),
     filters: { month: 'all', type: 'all', sla: 'all' },
     cmp: { a: '', b: '' },
     data: null,
@@ -106,13 +108,20 @@
     const email = String(user.email || '').toLowerCase();
     const domain = email.indexOf('@') >= 0 ? email.split('@').pop() : '';
     const domainOk = ALLOWED_DOMAINS.indexOf(domain) >= 0;
+    const users = state.users || [];
+    const entry = users.filter(function (item) { return String(item.email || '').toLowerCase() === email; })[0];
+    const isOwner = email === OWNER_EMAIL;
+    const accessOk = isOwner || !users.length || (entry && entry.status !== 'off');
+    let role = 'viewer';
+    if (isOwner || (entry && entry.role === 'admin')) role = 'admin';
+    else if (entry && entry.role === 'manager') role = 'manager';
     return {
       email: email,
       domain: domain,
       domainOk: domainOk,
-      allowed: domainOk,
-      role: email === OWNER_EMAIL ? 'admin' : 'viewer',
-      displayName: user.displayName || (email ? email.split('@')[0] : '')
+      allowed: domainOk && accessOk,
+      role: role,
+      displayName: (entry && entry.name) || user.displayName || (email ? email.split('@')[0] : '')
     };
   }
 
@@ -151,8 +160,18 @@
     });
     renderBoot();
     auth.onAuthStateChanged(function (user) {
-      state.session = user ? buildSession(user) : null;
-      renderLogin();
+      if (!user) { state.session = null; renderLogin(); return; }
+      db.collection('users').get().then(function (snap) {
+        const list = [];
+        snap.forEach(function (docItem) { list.push(Object.assign({ email: docItem.id }, docItem.data())); });
+        state.users = list;
+        state.session = buildSession(user);
+        renderLogin();
+      }).catch(function () {
+        state.users = [];
+        state.session = buildSession(user);
+        renderLogin();
+      });
     });
   }
 
@@ -167,7 +186,7 @@
     $('#app').innerHTML =
       '<div class="login-page">' +
         '<section class="login-brand">' +
-          '<div class="brand"><span class="brand-mark">PV</span><span>Phong Vũ · CC Dashboard</span></div>' +
+          '<div class="brand"><span class="brand-mark">PV</span><span>Team kỹ thuật online</span></div>' +
           '<div class="login-hero">' +
             '<span class="eyebrow">Báo cáo nội bộ</span>' +
             '<h1>Tổng hợp ticket<br>hỗ trợ kỹ thuật</h1>' +
@@ -217,34 +236,41 @@
   }
   function sideNavHtml(session) {
     const groups = [
-      { title: 'Dữ liệu', items: [
-        { label: '⬇ Nhập file CC (Excel/CSV/JSON)', action: 'cc' },
-        { label: '⚡ Bookmarklet CC', action: 'bookmarklet' },
-        { label: '📂 Tải năm từ Firebase', action: 'driveLoad' },
-        { label: '💾 Lưu năm lên Firebase', action: 'driveSave' },
-        { label: '⬇ Xuất CSV', action: 'csv' },
-        { label: '⬇ Xuất JSON', action: 'jsonExport' }
+      { title: 'Quản lý nhân sự', items: [
+        { label: '👥 Danh sách nhân viên', action: 'page', target: 'hr-employees' },
+        { label: '🗓 Sắp lịch làm việc', action: 'page', target: 'hr-schedule' },
+        { label: '🔁 Đổi ca', action: 'page', target: 'hr-swap' },
+        { label: '🌴 Xin nghỉ phép', action: 'page', target: 'hr-leave' },
+        { label: '⏰ Cài đặt ca làm việc', action: 'page', target: 'hr-shifts' },
+        { label: '🎉 Cài đặt nghỉ phép / nghỉ lễ', action: 'page', target: 'hr-holidays' }
       ] },
-      { title: 'Báo cáo', items: [
-        { label: '📊 Tổng quan', action: 'scroll', target: 'kpi' },
+      { title: 'Quản trị', items: (session.role === 'admin' ? [
+        { label: '🔐 Người dùng truy cập', action: 'page', target: 'admin-users' }
+      ] : []) },
+      { title: 'Báo cáo ticket', items: [
+        { label: '📊 Báo cáo ticket', action: 'page', target: 'ticket' },
         { label: '⏰ Phiếu trễ', action: 'scroll', target: 'late' },
         { label: '⚠️ Lỗi nghiệp vụ', action: 'scroll', target: 'errors' },
         { label: '🏆 Tính thưởng', action: 'scroll', target: 'bonus' },
         { label: '📈 So sánh 2 tháng', action: 'scroll', target: 'compare' }
       ] },
-      { title: 'Cấu hình', items: [
+      { title: 'Dữ liệu ticket', items: [
+        { label: '⬇ Nhập file CC (Excel/CSV/JSON)', action: 'cc' },
+        { label: '⚡ Bookmarklet CC', action: 'bookmarklet' },
+        { label: '📂 Tải năm từ Firebase', action: 'driveLoad' },
+        { label: '💾 Lưu năm lên Firebase', action: 'driveSave' }
+      ] },
+      { title: 'Cấu hình ticket', items: [
         { label: '🔑 Từ khóa mở phiếu', action: 'kwOpen' },
         { label: '🔑 Từ khóa đóng phiếu', action: 'kwClose' },
         { label: '👥 Nhân viên team', action: 'employees' },
         { label: '🏷 Nguồn nhận', action: 'sources' },
-        { label: '⚙ Công cụ báo cáo', action: 'settings' }
-      ] },
-      { title: 'Tiện ích', items: [
+        { label: '⚙ Công cụ báo cáo', action: 'settings' },
         { label: '🖨 Xuất báo cáo (PDF/XLS/JPEG)', action: 'exportReport' }
       ] }
     ];
     return '<button type="button" class="side-nav-item side-nav-toggle" id="navToggle">☰ Ẩn bảng điều khiển</button>' +
-      groups.map(function (group) {
+      groups.filter(function (group) { return group.items.length; }).map(function (group) {
         return '<div class="side-nav-group"><div class="side-nav-title">' + esc(group.title) + '</div>' +
           group.items.map(function (item) {
             return '<button type="button" class="side-nav-item" data-nav-action="' + esc(item.action) + '"' + (item.target ? ' data-nav-target="' + esc(item.target) + '"' : '') + '>' + esc(item.label) + '</button>';
@@ -257,7 +283,13 @@
     const target = Array.from(body.children).find(function (child) { return sectionKeyOf(child) === key; });
     if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
+  function setPage(page) {
+    state.page = page || 'ticket';
+    try { localStorage.setItem('ccPage_v2', state.page); } catch (e) {}
+    renderReport();
+  }
   function handleNavAction(action, target) {
+    if (action === 'page') { setPage(target); return; }
     if (action === 'scroll') { scrollToSection(target); return; }
     const actions = {
       cc: function () { const input = $('#ccFileInput'); if (input) input.click(); },

@@ -670,45 +670,13 @@ function renderReport() {
       '</div>' +
     '</div></header>' +
     '<main class="report-main">' +
-      '<div class="page-head">' +
-        '<div><span class="eyebrow">Báo cáo</span>' +
-          '<h1>Tổng hợp ticket hỗ trợ kỹ thuật</h1>' +
-          '<p class="muted small" style="margin:0">Chọn tháng/năm, loại phiếu rồi tải dữ liệu từ CC.</p></div>' +
-        '<div class="page-head-actions">' +
-          '<button type="button" class="btn btn-secondary" id="exportCsvBtn" disabled>⬇ Xuất CSV</button>' +
-          '<button type="button" class="btn btn-secondary" id="exportJsonBtn" disabled>⬇ Xuất JSON</button>' +
-          '<button type="button" class="btn btn-secondary" id="exportReportBtn">🖨 Xuất báo cáo</button>' +
-        '</div>' +
-      '</div>' +
-      '<section class="filter-card">' +
-        '<div class="filter-field"><label for="monthSelect">Tháng dữ liệu</label>' +
-          '<select id="monthSelect" class="select">' + monthOptions(state.filters.month) + '</select></div>' +
-        '<div class="filter-field"><label for="typeSelect">Loại phiếu</label>' +
-          '<select id="typeSelect" class="select">' + typeOptionsHtml() + '</select></div>' +
-        '<div class="filter-field"><label for="slaSelect">Thời gian xử lý</label>' +
-          '<select id="slaSelect" class="select">' +
-            '<option value="all"' + (state.filters.sla === 'all' ? ' selected' : '') + '>Tất cả</option>' +
-            '<option value="late"' + (state.filters.sla === 'late' ? ' selected' : '') + '>Trễ &gt;' + esc(lateLabel()) + '</option>' +
-            '<option value="ontime"' + (state.filters.sla === 'ontime' ? ' selected' : '') + '>Dưới 1h</option>' +
-            '<option value="unknown"' + (state.filters.sla === 'unknown' ? ' selected' : '') + '>Chưa xác định</option>' +
-          '</select></div>' +
-        '<button type="button" class="btn btn-primary" id="loadCcBtn">⬇ Tải dữ liệu từ CC</button>' +
-        '<button type="button" class="btn btn-ghost" id="bookmarkletBtn">⚡ Lấy nhanh từ CC</button>' +
-        '<div class="filter-field"><label for="driveYearQuick">Dữ liệu năm (Drive)</label>' +
-          '<select id="driveYearQuick" class="select" style="min-width:180px">' + driveYearOptionsHtml() + '</select></div>' +
-        '<button type="button" class="btn btn-secondary" id="driveLoadQuick">📂 Tải năm</button>' +
-        '<button type="button" class="btn btn-secondary" id="driveSaveQuick">💾 Lưu lên Drive</button>' +
-        '<button type="button" class="btn btn-ghost" id="clearDataBtn" title="Xóa toàn bộ phiếu đã nạp trong phiên này">🗑 Xóa dữ liệu</button>' +
-        '<input type="file" id="jsonFileInput" accept=".json,application/json" class="hidden">' +
-        '<form id="ccFileForm" class="hidden"><input type="file" id="ccFileInput" name="ccFile" accept=".xlsx,.csv,.json"></form>' +
-        '<span class="small muted" style="flex-basis:100%">Hỗ trợ Excel (.xlsx), CSV và JSON - nạp được nhiều file, dữ liệu tự gộp theo mã phiếu (khử trùng).</span>' +
-      '</section>' +
-      '<div id="reportBody"></div>' +
+      (state.page === 'ticket' ? ticketPageHtml() : hrPageHtml(state.page)) +
     '</main>' +
     '</div></div>';
 
   const logoutBtn = $('#logoutBtn');
   if (logoutBtn) logoutBtn.addEventListener('click', signOutGoogle);
+  if (state.page === 'ticket') {
   $('#monthSelect').addEventListener('change', function (event) { state.filters.month = event.target.value; renderReportBody(); });
   $('#typeSelect').addEventListener('change', function (event) { state.filters.type = event.target.value; renderReportBody(); });
   $('#slaSelect').addEventListener('change', function (event) { state.filters.sla = event.target.value; renderReportBody(); });
@@ -731,10 +699,16 @@ function renderReport() {
   $('#exportCsvBtn').addEventListener('click', exportCsv);
   $('#exportJsonBtn').addEventListener('click', exportJson);
   $('#exportReportBtn').addEventListener('click', openExportDialog);
+  }
 
-  renderReportBody();
-  updateActionButtons();
-  refreshDriveYearOptions();
+
+  if (state.page === 'ticket') {
+    renderReportBody();
+    updateActionButtons();
+    refreshDriveYearOptions();
+  } else {
+    hrPageBind(state.page);
+  }
 }
 
 function updateActionButtons() {
