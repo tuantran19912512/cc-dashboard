@@ -692,7 +692,7 @@ function hrRenderScheduleGrid() {
     const weekend = dow === 0 || dow === 6;
     const holiday = hrIsHoliday(date);
     const thu = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][dow];
-    html += '<th style="min-width:54px;' + (holiday ? 'background:#fef2f2;' : (weekend ? 'background:#f8fafc;' : '')) + '">' + day + '<br><span style="font-weight:400;font-size:9px;color:#94a3b8">' + thu + '</span>' + (holiday ? ' 🎉' : '') + '</th>';
+    html += '<th style="min-width:54px;' + (holiday ? 'background:#fecaca;color:#991b1b;' : (weekend ? 'background:#f1f5f9;' : '')) + '">' + day + '<br><span style="font-weight:400;font-size:9px;color:#94a3b8">' + thu + '</span>' + (holiday ? ' 🎉' : '') + '</th>';
   });
   html += '</tr></thead><tbody>';
   employees.forEach(function (emp) {
@@ -705,7 +705,7 @@ function hrRenderScheduleGrid() {
       if (hrIsTetHoliday(date)) {
         html += '<td style="background:#f8fafc;text-align:center" class="muted small">🎉</td>';
       } else {
-        html += '<td><select class="sched-cell" data-date="' + date + '" data-emp="' + emp.id + '" style="width:100%;min-width:48px;padding:3px;border-radius:6px;border:1px solid #d7dfeb">' +
+        html += '<td' + (holiday ? ' style="background:#fff1f2"' : '') + '><select class="sched-cell" data-date="' + date + '" data-emp="' + emp.id + '" style="width:100%;min-width:48px;padding:3px;border-radius:6px;border:1px solid #d7dfeb">' +
           '<option value=""></option>' +
           HR_SHIFTS.map(function (shift) {
             return '<option value="' + esc(shift.id) + '"' + (value === shift.id ? ' selected' : '') + '>' + esc(shift.short || shift.name) + '</option>';
