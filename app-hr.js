@@ -649,7 +649,12 @@ function hrRenderScheduleGrid() {
   const grid = document.getElementById('hrSchedGrid');
   if (!grid) return;
   const dates = hrPeriodDates(HR_SCHEDULE_MONTH);
-  const employees = HR_EMPLOYEES.filter(function (emp) { return emp.status !== 'inactive'; });
+  const employees = HR_EMPLOYEES.filter(function (emp) { return emp.status !== 'inactive'; })
+    .sort(function (a, b) {
+      const managerDiff = (hrIsManager(b) ? 1 : 0) - (hrIsManager(a) ? 1 : 0);
+      if (managerDiff) return managerDiff;
+      return String(a.name || '').localeCompare(String(b.name || ''), 'vi');
+    });
   if (!employees.length || !HR_SHIFTS.length) {
     grid.innerHTML = '<div class="empty-state" style="padding:20px">' +
       '<p class="muted small" style="margin:0 0 6px">Hiện có ' + employees.length + ' nhân viên, ' + HR_SHIFTS.length + ' ca làm việc.</p>' +
@@ -705,7 +710,9 @@ function hrRenderScheduleGrid() {
       if (hrIsTetHoliday(date)) {
         html += '<td style="background:#f8fafc;text-align:center" class="muted small">🎉</td>';
       } else {
-        html += '<td' + (holiday ? ' style="background:#fff1f2"' : '') + '><select class="sched-cell" data-date="' + date + '" data-emp="' + emp.id + '" style="width:100%;min-width:48px;padding:3px;border-radius:6px;border:1px solid #d7dfeb">' +
+        const currentShift = HR_SHIFTS.filter(function (x) { return x.id === value; })[0];
+        const tint = currentShift && currentShift.color ? currentShift.color + '33' : '';
+        html += '<td' + (holiday ? ' style="background:#fff1f2"' : '') + '><select class="sched-cell" data-date="' + date + '" data-emp="' + emp.id + '" style="width:100%;min-width:48px;padding:3px;border-radius:6px;border:1px solid #d7dfeb;background:' + tint + '">' +
           '<option value=""></option>' +
           HR_SHIFTS.map(function (shift) {
             return '<option value="' + esc(shift.id) + '"' + (value === shift.id ? ' selected' : '') + '>' + esc(shift.short || shift.name) + '</option>';
@@ -732,6 +739,8 @@ function hrRenderScheduleGrid() {
         toast('Ca này đang bị ràng buộc cấm cho nhân viên vào thứ này.', 'warn');
       }
       HR_SCHEDULE_DRAFT[date][empId] = select.value;
+      const pickedShift = HR_SHIFTS.filter(function (x) { return x.id === select.value; })[0];
+      select.style.background = pickedShift && pickedShift.color ? pickedShift.color + '33' : '';
       HR_SCHEDULE_CHANGED[date] = true;
     });
   });
