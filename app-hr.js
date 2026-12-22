@@ -1082,7 +1082,7 @@ function hrAutoSchedule() {
   const sundayWorkers = {};
   const weekdayWorkersCfg = HR_SCHEDULE_SETTINGS.weekdayWorkers || {};
   const sundayCfg = weekdayWorkersCfg[0];
-  const sundayWorkerCount = Math.max(1, (sundayCfg !== undefined && sundayCfg !== '' ? Number(sundayCfg) : Number(HR_SCHEDULE_SETTINGS.sundayWorkers)) || 2);
+  const sundayWorkerCount = Math.max(0, (sundayCfg !== undefined && sundayCfg !== '' ? Number(sundayCfg) : Number(HR_SCHEDULE_SETTINGS.sundayWorkers)) || 0);
   const useManagerRule = HR_SCHEDULE_SETTINGS.managerRule !== false;
   const sundays = dates.filter(function (date) { return new Date(date + 'T00:00:00').getDay() === 0; });
   const rotationPeople = employees.filter(function (emp) { return !hrIsManager(emp); });
@@ -1152,6 +1152,7 @@ function hrAutoSchedule() {
         return;
       }
       if (sundayWorkers[date] && !sundayWorkers[date][emp.id]) {
+        if (sundayWorkerCount <= 0) { HR_SCHEDULE_DRAFT[date][emp.id] = offShift ? offShift.id : ''; return; }
         assignOffOrWork(emp);
         return;
       }
