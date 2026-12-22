@@ -819,7 +819,16 @@ function hrIsTetHoliday(dateStr) {
   });
 }
 
-function hrRenderScheduleGrid() {
+// Màu chữ tương phản với nền màu ca.
+function contrastText(hex) {
+  const value = String(hex || '').replace('#', '');
+  if (value.length !== 6) return '#0f172a';
+  const r = parseInt(value.slice(0, 2), 16);
+  const g = parseInt(value.slice(2, 4), 16);
+  const b = parseInt(value.slice(4, 6), 16);
+  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+  return lum > 150 ? '#0f172a' : '#ffffff';
+}function hrRenderScheduleGrid() {
   const grid = document.getElementById('hrSchedGrid');
   if (!grid) return;
   const dates = hrPeriodDates(HR_SCHEDULE_MONTH);
@@ -896,11 +905,11 @@ function hrRenderScheduleGrid() {
           const shiftLabel = currentShift ? String(currentShift.short || currentShift.name || '') : '';
           html += '<td style="text-align:center' + (holiday ? ';background:#fff1f2' : '') + '">' +
             (shiftLabel
-              ? '<span style="display:inline-block;min-width:36px;padding:1px 6px;border-radius:6px;font-size:11px;font-weight:700;background:' + (shiftColor ? shiftColor + '33' : '#eef2ff') + ';border-left:3px solid ' + (shiftColor || '#2563eb') + '">' + esc(shiftLabel) + '</span>'
+              ? '<span style="display:inline-block;min-width:36px;padding:1px 6px;border-radius:6px;font-size:11px;font-weight:800;background:' + (shiftColor || '#eef2ff') + ';color:' + contrastText(shiftColor) + '">' + esc(shiftLabel) + '</span>'
               : '<span class="muted">·</span>') +
             '</td>';
         } else {
-          html += '<td' + (holiday ? ' style="background:#fff1f2"' : '') + '><select class="sched-cell" data-date="' + date + '" data-emp="' + emp.id + '" style="width:100%;min-width:24px;padding:1px 2px;font-size:10px;border-radius:5px;border:1px solid #d7dfeb;' + leftBar + 'background:' + tint + '">' +
+          html += '<td' + (holiday ? ' style="background:#fff1f2"' : '') + '><select class="sched-cell" data-date="' + date + '" data-emp="' + emp.id + '" style="width:100%;min-width:24px;padding:1px 2px;font-size:10px;font-weight:800;border-radius:5px;border:1px solid rgba(15,23,42,.15);background:' + (shiftColor || '#ffffff') + ';color:' + contrastText(shiftColor) + '">' +
             '<option value=""></option>' +
             HR_SHIFTS.map(function (shift) {
               return '<option value="' + esc(shift.id) + '"' + (value === shift.id ? ' selected' : '') + '>' + esc(shift.short || shift.name) + '</option>';
@@ -1040,12 +1049,12 @@ function hrRenderScheduleGrid() {
       HR_SCHEDULE_DRAFT[date][empId] = select.value;
       const pickedShift = HR_SHIFTS.filter(function (x) { return x.id === select.value; })[0];
       if (pickedShift && pickedShift.color) {
-        select.style.background = pickedShift.color + '40';
-        select.style.borderLeft = '4px solid ' + pickedShift.color;
-        select.style.fontWeight = '600';
+        select.style.background = pickedShift.color;
+        select.style.color = contrastText(pickedShift.color);
+        select.style.fontWeight = '800';
       } else {
         select.style.background = '';
-        select.style.borderLeft = '';
+        select.style.color = '';
         select.style.fontWeight = '';
       }
       HR_SCHEDULE_CHANGED[date] = true;
