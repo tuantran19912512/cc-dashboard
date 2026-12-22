@@ -620,22 +620,71 @@ function hrSaveSchedule() {
 function hrAutoSchedule() {
   if (!HR_EMPLOYEES.length || !HR_SHIFTS.length) { toast('Cần có nhân viên và ca làm việc.', 'warn'); return; }
   const employees = HR_EMPLOYEES.filter(function (emp) { return emp.status !== 'inactive'; });
-  const dates = hrPeriodDates(HR_SCHEDULE_MONTH);
+  const offPattern = /^(off|p|cd|b)$|\/2/;
+  const workShifts = HR_SHIFTS.filter(function (shift) {
+    const key = normVi(shift.short || shift.name).replace(/\s+/g, '');
+    return !offPattern.test(key);
+  });
+  if (!workShifts.length) { toast('Chưa có ca làm việc hợp lệ (ngoài OFF/P/CĐ/B/ca nửa).', 'warn'); return; }
+  const offShift = HR_SHIFTS.filter(function (shift) { return normVi(shift.short || shift.name).replace(/\s+/g, '') === 'off'; })[0] || null;
+  const dates = hrPeriodDates(HR_SCHEDULE_MONTH).filter(function (date) { return !hrIsHoliday(date); });
+
+  // Mỗi nhân viên nghỉ đúng 1 ngày trong cụm cuối tuần (T6, T7, CN), xoay vòng ngày nghỉ.
+  const weekendGroups = {};
   dates.forEach(function (date) {
-    if (hrIsHoliday(date)) return;
+    const d = new Date(date + 'T00:00:00');
+    const dow = d.getDay();
+    if (dow !== 5 && dow !== 6 && dow !== 0) return;
+    const offset = dow === 5 ? 0 : dow === 6 ? 1 : 2;
+    const keyDate = new Date(d.getTime());
+    keyDate.setDate(keyDate.getDate() - offset);
+    const key = keyDate.getFullYear() + '-' + ('0' + (keyDate.getMonth() + 1)).slice(-2) + '-' + ('0' + keyDate.getDate()).slice(-2);
+    (weekendGroups[key] = weekendGroups[key] || []).push(date);
+  });
+  const weekendOff = {};
+  Object.keys(weekendGroups).sort().forEach(function (key, groupIndex) {
+    const group = weekendGroups[key];
+    if (group.length < 2) return;
+    employees.forEach(function (emp, empIndex) {
+      const day = group[(empIndex + groupIndex) % group.length];
+      if (!weekendOff[day]) weekendOff[day] = {};
+      weekendOff[day][emp.id] = true;
+    });
+  });
+
+  // Đếm số ca mỗi người đã làm từng loại để chia đều, xoay vòng.
+  const empShiftCount = {};
+  employees.forEach(function (emp) {
+    empShiftCount[emp.id] = {};
+    workShifts.forEach(function (shift) { empShiftCount[emp.id][shift.id] = 0; });
+  });
+  dates.forEach(function (date, dayIndex) {
     if (!HR_SCHEDULE_DRAFT[date]) HR_SCHEDULE_DRAFT[date] = {};
-    employees.forEach(function (emp, index) {
-      if (HR_SCHEDULE_DRAFT[date][emp.id]) return;
-      const shift = HR_SHIFTS[index % HR_SHIFTS.length];
-      HR_SCHEDULE_DRAFT[date][emp.id] = shift ? shift.id : '';
+    const dayCount = {};
+    workShifts.forEach(function (shift) { dayCount[shift.id] = 0; });
+    const order = employees.map(function (_, index) { return employees[(index + dayIndex) % employees.length]; });
+    order.forEach(function (emp) {
+      if (weekendOff[date] && weekendOff[date][emp.id]) {
+        HR_SCHEDULE_DRAFT[date][emp.id] = offShift ? offShift.id : '';
+        return;
+      }
+      let best = null;
+      workShifts.forEach(function (shift) {
+        const own = empShiftCount[emp.id][shift.id] || 0;
+        const cover = dayCount[shift.id] || 0;
+        const score = own * 100 + cover;
+        if (!best || score < best.score) best = { shift: shift, score: score };
+      });
+      if (!best) return;
+      HR_SCHEDULE_DRAFT[date][emp.id] = best.shift.id;
+      dayCount[best.shift.id]++;
+      empShiftCount[emp.id][best.shift.id]++;
     });
     HR_SCHEDULE_CHANGED[date] = true;
   });
   hrRenderScheduleGrid();
-  toast('Đã sắp tự động - kiểm tra rồi bấm Lưu lịch.', 'ok');
-}
-
-function hrBindSchedulePage() {
+  toast('Đã sắp tự động xoay ca - cuối tuần mỗi người nghỉ 1 ngày.', 'ok');
+}function hrBindSchedulePage() {
   const monthInput = document.getElementById('hrSchedMonth');
   if (!monthInput) return;
   hrLoadSchedule(HR_SCHEDULE_MONTH).then(hrRenderScheduleGrid);
