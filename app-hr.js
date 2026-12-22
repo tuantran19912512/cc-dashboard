@@ -723,6 +723,7 @@ function openShiftRulesDialog() {
 let HR_SCHEDULE_DRAFT = {};
 let HR_SCHEDULE_SAVED = {};
 let HR_SCHEDULE_CHANGED = {};
+let SCHED_STATS_OPEN = (function () { try { return localStorage.getItem('ccSchedStatsOpen') === '1'; } catch (e) { return false; } })();
 
 function hrSchedulePageHtml() {
   return '<div class="panel">' +
@@ -944,10 +945,18 @@ function hrRenderScheduleGrid() {
       return '<tr><td><strong>' + esc(emp.name) + '</strong></td><td>' + (parts || '—') + '</td><td style="text-align:right"><strong>' + info.work.toLocaleString('vi-VN') + '</strong></td></tr>';
     }).join('');
     statsEl.innerHTML =
+      '<div style="display:flex;align-items:center;gap:8px;margin:2px 0 6px"><button type="button" class="btn btn-ghost btn-sm" id="hrStatsToggle">' + (SCHED_STATS_OPEN ? '▾ Ẩn thống kê' : '▸ Xem thống kê') + '</button></div>' +
+      (SCHED_STATS_OPEN ?
       '<h4 style="margin:0 0 6px">Số ca theo ngày</h4>' +
       '<div class="table-scroll"><table class="data-table compact-table"><thead><tr><th>Ngày</th><th>Chi tiết ca</th><th style="text-align:right">Đi làm</th></tr></thead><tbody>' + dayRows + '</tbody></table></div>' +
       '<h4 style="margin:14px 0 6px">Số ca theo nhân viên (trong kỳ)</h4>' +
-      '<div class="table-scroll"><table class="data-table compact-table"><thead><tr><th>Nhân viên</th><th>Ca</th><th style="text-align:right">Công</th></tr></thead><tbody>' + empRows + '</tbody></table></div>';
+      '<div class="table-scroll"><table class="data-table compact-table"><thead><tr><th>Nhân viên</th><th>Ca</th><th style="text-align:right">Công</th></tr></thead><tbody>' + empRows + '</tbody></table></div>' : '');
+    const statsToggle = document.getElementById('hrStatsToggle');
+    if (statsToggle) statsToggle.addEventListener('click', function () {
+      SCHED_STATS_OPEN = !SCHED_STATS_OPEN;
+      try { localStorage.setItem('ccSchedStatsOpen', SCHED_STATS_OPEN ? '1' : '0'); } catch (e) {}
+      hrRenderScheduleGrid();
+    });
   }
   grid.querySelectorAll('.sched-cell').forEach(function (select) {
     select.addEventListener('change', function () {
