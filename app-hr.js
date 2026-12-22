@@ -286,7 +286,7 @@ function normalizeHexColor(value) {
       '<div><label class="small" for="hrShiftShort">Viết tắt</label><input id="hrShiftShort" type="text" placeholder="CS / HC / CC" style="width:100%"></div>' +
       '<div><label class="small" for="hrShiftStart">Bắt đầu</label><input id="hrShiftStart" type="time" value="08:00" style="width:100%"></div>' +
       '<div><label class="small" for="hrShiftEnd">Kết thúc</label><input id="hrShiftEnd" type="time" value="17:00" style="width:100%"></div>' +
-      '<div><label class="small" for="hrShiftColor">Màu</label>' +
+      '<div style="grid-column: 1 / -1"><label class="small" for="hrShiftColor">Màu</label>' +
         '<div style="display:flex;gap:6px;align-items:center;margin-bottom:4px">' +
           '<input id="hrShiftColor" type="color" value="#2563eb" style="width:44px;height:34px;padding:0;border-radius:8px">' +
           '<input id="hrShiftColorHex" type="text" placeholder="#2563eb" style="flex:1">' +
@@ -307,15 +307,34 @@ function hrRenderShifts() {
   if (!body) return;
   const count = document.getElementById('hrShiftCount');
   if (count) count.textContent = HR_SHIFTS.length + ' ca';
-  body.innerHTML = HR_SHIFTS.map(function (shift) {
-    return '<tr><td><span class="chip">' + esc(shift.short || shift.name || '') + '</span></td>' +
-      '<td><strong>' + esc(shift.name || '') + '</strong></td>' +
-      '<td>' + esc(shift.start || '') + ' - ' + esc(shift.end || '') + '</td>' +
-      '<td><span style="display:inline-block;width:18px;height:18px;border-radius:5px;background:' + esc(shift.color || '#2563eb') + '"></span> ' + esc(shift.color || '') + '</td>' +
-      '<td>' + (shift.capacity ? esc(String(shift.capacity)) : '∞') + '</td>' +
-      '<td class="nowrap"><button type="button" class="btn btn-ghost btn-sm" data-hr-shift-edit="' + esc(shift.id) + '">Sửa</button>' +
-      '<button type="button" class="btn btn-ghost btn-sm" data-hr-shift-del="' + esc(shift.id) + '">Xóa</button></td></tr>';
-  }).join('') || '<tr><td colspan="4" class="muted">Chưa có ca nào.</td></tr>';
+  const GROUP_ORDER = [
+    { key: 'CS', label: 'Nhóm ca sáng (CS)' },
+    { key: 'HC', label: 'Nhóm hành chánh (HC)' },
+    { key: 'CC', label: 'Nhóm ca chiều (CC)' },
+    { key: 'CT', label: 'Nhóm ca tối (CT)' },
+    { key: 'NGHI', label: 'Nghỉ / khác' }
+  ];
+  function groupOf(shift) {
+    const shortName = String(shift.short || shift.name || '').toUpperCase();
+    const base = shortName.split('/')[0].trim();
+    return ['CS', 'HC', 'CC', 'CT'].indexOf(base) >= 0 ? base : 'NGHI';
+  }
+  let rowsHtml = '';
+  GROUP_ORDER.forEach(function (group) {
+    const items = HR_SHIFTS.filter(function (shift) { return groupOf(shift) === group.key; });
+    if (!items.length) return;
+    rowsHtml += '<tr style="background:#f1f5f9"><td colspan="6" style="font-weight:800;color:#334155">' + esc(group.label) + ' <span class="chip">' + items.length + '</span></td></tr>';
+    items.forEach(function (shift) {
+      rowsHtml += '<tr><td><span class="chip">' + esc(shift.short || shift.name || '') + '</span></td>' +
+        '<td><strong>' + esc(shift.name || '') + '</strong></td>' +
+        '<td>' + esc(shift.start || '') + ' - ' + esc(shift.end || '') + '</td>' +
+        '<td><span style="display:inline-block;width:18px;height:18px;border-radius:5px;background:' + esc(shift.color || '#2563eb') + '"></span> ' + esc(shift.color || '') + '</td>' +
+        '<td>' + (shift.capacity ? esc(String(shift.capacity)) : '∞') + '</td>' +
+        '<td class="nowrap"><button type="button" class="btn btn-ghost btn-sm" data-hr-shift-edit="' + esc(shift.id) + '">Sửa</button>' +
+        '<button type="button" class="btn btn-ghost btn-sm" data-hr-shift-del="' + esc(shift.id) + '">Xóa</button></td></tr>';
+    });
+  });
+  body.innerHTML = rowsHtml || '<tr><td colspan="6" class="muted">Chưa có ca nào.</td></tr>';
   body.querySelectorAll('[data-hr-shift-edit]').forEach(function (btn) {
     btn.addEventListener('click', function () {
       const shift = HR_SHIFTS.filter(function (x) { return x.id === btn.getAttribute('data-hr-shift-edit'); })[0];
