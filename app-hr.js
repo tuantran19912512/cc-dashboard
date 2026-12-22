@@ -978,6 +978,23 @@ function hrRenderScheduleGrid() {
       hrRenderScheduleGrid();
     });
   }
+  // Rê chuột: làm sáng hàng nhân viên và cột ngày để không đọc nhầm.
+  grid.querySelectorAll('tbody td, tbody th').forEach(function (cell) {
+    cell.addEventListener('mouseenter', function () {
+      const row = cell.parentElement;
+      const colIndex = Array.from(row.children).indexOf(cell);
+      grid.querySelectorAll('.hover-cell, .hover-row').forEach(function (el) { el.classList.remove('hover-cell', 'hover-row'); });
+      row.classList.add('hover-row');
+      row.querySelectorAll('td').forEach(function (td) { td.classList.add('hover-cell'); });
+      grid.querySelectorAll('tbody tr').forEach(function (tr) {
+        const target = tr.children[colIndex];
+        if (target) target.classList.add('hover-cell');
+      });
+    });
+  });
+  grid.addEventListener('mouseleave', function () {
+    grid.querySelectorAll('.hover-cell, .hover-row').forEach(function (el) { el.classList.remove('hover-cell', 'hover-row'); });
+  });
   grid.querySelectorAll('.sched-cell').forEach(function (select) {
     select.addEventListener('change', function () {
       const date = select.getAttribute('data-date');

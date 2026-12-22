@@ -199,3 +199,7 @@ body.nav-collapsed .nav-reopen { display: inline-block; }
   .chart-card, .panel, .charts-grid, .kpi-grid { break-inside: avoid; box-shadow: none; }
   body { background: #fff; }
 }
+
+/* Làm sáng hàng/cột khi rê chuột trong bảng lịch */
+.hover-cell { outline: 2px solid rgba(37, 99, 235, .55); outline-offset: -2px; }
+tr.hover-row > td:first-child { background: #eef2ff; color: #1d4ed8; }
