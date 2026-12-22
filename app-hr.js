@@ -912,12 +912,13 @@ function hrRenderScheduleGrid() {
     const byEmployee = {};
     const byDay = {};
     hrPeriodDates(HR_SCHEDULE_MONTH).forEach(function (date) {
-      byDay[date] = { workers: 0, assigned: 0 };
+      byDay[date] = { workers: 0, assigned: 0, counts: {} };
       employees.forEach(function (emp) {
         const shiftId = (HR_SCHEDULE_DRAFT[date] || {})[emp.id];
         if (!shiftId) return;
         const shift = shiftById(shiftId);
         byDay[date].assigned++;
+        byDay[date].counts[shiftId] = (byDay[date].counts[shiftId] || 0) + 1;
         const workFactor = shiftFactorOf(shift);
         if (workFactor > 0) byDay[date].workers++;
         if (!byEmployee[emp.id]) byEmployee[emp.id] = { name: emp.name, counts: {}, work: 0 };
@@ -925,12 +926,16 @@ function hrRenderScheduleGrid() {
         byEmployee[emp.id].work += workFactor;
       });
     });
-    const dayChips = hrPeriodDates(HR_SCHEDULE_MONTH).map(function (date) {
-      const info = byDay[date] || { workers: 0 };
+    const dowShort = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+    const dayRows = hrPeriodDates(HR_SCHEDULE_MONTH).map(function (date) {
+      const info = byDay[date] || { workers: 0, counts: {} };
       const d = new Date(date + 'T00:00:00');
-      const label = d.getDate() + '/' + (d.getMonth() + 1);
-      return '<span class="chip" title="' + esc(date) + '">' + label + ': <b>' + info.workers + '</b></span>';
-    }).join(' ');
+      const label = d.getDate() + '/' + (d.getMonth() + 1) + ' ' + dowShort[d.getDay()];
+      const parts = HR_SHIFTS.filter(function (shift) { return info.counts[shift.id]; }).map(function (shift) {
+        return esc(shift.short || shift.name) + ': ' + info.counts[shift.id];
+      }).join(' · ');
+      return '<tr><td class="nowrap">' + label + '</td><td>' + (parts || '—') + '</td><td style="text-align:right"><strong>' + info.workers + '</strong></td></tr>';
+    }).join('');
     const empRows = employees.map(function (emp) {
       const info = byEmployee[emp.id] || { counts: {}, work: 0 };
       const parts = HR_SHIFTS.filter(function (shift) { return info.counts[shift.id]; }).map(function (shift) {
@@ -939,8 +944,8 @@ function hrRenderScheduleGrid() {
       return '<tr><td><strong>' + esc(emp.name) + '</strong></td><td>' + (parts || '—') + '</td><td style="text-align:right"><strong>' + info.work.toLocaleString('vi-VN') + '</strong></td></tr>';
     }).join('');
     statsEl.innerHTML =
-      '<h4 style="margin:0 0 6px">Số người đi làm theo ngày</h4>' +
-      '<div style="display:flex;gap:4px;flex-wrap:wrap">' + dayChips + '</div>' +
+      '<h4 style="margin:0 0 6px">Số ca theo ngày</h4>' +
+      '<div class="table-scroll"><table class="data-table compact-table"><thead><tr><th>Ngày</th><th>Chi tiết ca</th><th style="text-align:right">Đi làm</th></tr></thead><tbody>' + dayRows + '</tbody></table></div>' +
       '<h4 style="margin:14px 0 6px">Số ca theo nhân viên (trong kỳ)</h4>' +
       '<div class="table-scroll"><table class="data-table compact-table"><thead><tr><th>Nhân viên</th><th>Ca</th><th style="text-align:right">Công</th></tr></thead><tbody>' + empRows + '</tbody></table></div>';
   }
