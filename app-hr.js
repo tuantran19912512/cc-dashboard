@@ -464,7 +464,27 @@ function hrRenderScheduleGrid() {
   const dates = hrMonthDates(HR_SCHEDULE_MONTH);
   const employees = HR_EMPLOYEES.filter(function (emp) { return emp.status !== 'inactive'; });
   if (!employees.length || !HR_SHIFTS.length) {
-    grid.innerHTML = '<p class="muted small">Cần có nhân viên và ca làm việc trước khi sắp lịch.</p>';
+    grid.innerHTML = '<div class="empty-state" style="padding:20px">' +
+      '<p class="muted small" style="margin:0 0 6px">Hiện có ' + employees.length + ' nhân viên, ' + HR_SHIFTS.length + ' ca làm việc.</p>' +
+      (!HR_SHIFTS.length ? '<button type="button" class="btn btn-primary btn-sm" id="hrSchedSeedShifts">Tạo ca mặc định (Sáng / Chiều / Tối)</button> ' : '') +
+      (!employees.length ? '<button type="button" class="btn btn-secondary btn-sm" id="hrSchedGoEmployees">Thêm nhân viên</button>' : '') +
+    '</div>';
+    const seedBtn = grid.querySelector('#hrSchedSeedShifts');
+    if (seedBtn) {
+      seedBtn.addEventListener('click', function () {
+        const defaults = [
+          { name: 'Ca sáng', start: '08:00', end: '12:00', color: '#2563eb' },
+          { name: 'Ca chiều', start: '13:00', end: '17:00', color: '#0ea5e9' },
+          { name: 'Ca tối', start: '17:00', end: '21:00', color: '#7c3aed' }
+        ];
+        Promise.all(defaults.map(function (shift) { return db.collection('shifts').add(shift); })).then(function () {
+          toast('Đã tạo 3 ca mặc định.', 'ok');
+          return hrLoadShifts();
+        }).then(function () { hrLoadSchedule(HR_SCHEDULE_MONTH).then(hrRenderScheduleGrid); }).catch(function (err) { toast(err.message, 'error'); });
+      });
+    }
+    const goBtn = grid.querySelector('#hrSchedGoEmployees');
+    if (goBtn) goBtn.addEventListener('click', function () { setPage('hr-employees'); });
     return;
   }
   let html = '<table class="data-table"><thead><tr><th style="min-width:150px">Nhân viên</th>';
