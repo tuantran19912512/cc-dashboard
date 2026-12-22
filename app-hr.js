@@ -256,11 +256,19 @@ function hrLoadShifts() {
   return db.collection('shifts').get().then(function (snap) {
     HR_SHIFTS = [];
     snap.forEach(function (docItem) { HR_SHIFTS.push(Object.assign({ id: docItem.id }, docItem.data())); });
-    HR_SHIFTS.sort(function (a, b) { return String(a.start || '').localeCompare(String(b.start || '')); });
+    HR_SHIFTS.sort(function (a, b) {
+      const byTime = String(a.start || '99:99').localeCompare(String(b.start || '99:99'));
+      if (byTime) return byTime;
+      return String(a.short || a.name || '').localeCompare(String(b.short || b.name || ''), 'vi');
+    });
     return HR_SHIFTS;
   }).catch(function () { HR_SHIFTS = []; return HR_SHIFTS; });
 }
-function hrShiftsPageHtml() {
+function normalizeHexColor(value) {
+  let v = String(value || '').trim();
+  if (v && v[0] !== '#') v = '#' + v;
+  return /^#[0-9a-fA-F]{6}$/.test(v) ? v.toLowerCase() : '';
+}function hrShiftsPageHtml() {
   return '<div class="panel">' +
     '<div class="panel-head"><h3>Ca làm việc</h3><span class="chip" id="hrShiftCount"></span></div>' +
     '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:10px">' +
@@ -268,7 +276,16 @@ function hrShiftsPageHtml() {
       '<div><label class="small" for="hrShiftShort">Viết tắt</label><input id="hrShiftShort" type="text" placeholder="CS / HC / CC" style="width:100%"></div>' +
       '<div><label class="small" for="hrShiftStart">Bắt đầu</label><input id="hrShiftStart" type="time" value="08:00" style="width:100%"></div>' +
       '<div><label class="small" for="hrShiftEnd">Kết thúc</label><input id="hrShiftEnd" type="time" value="17:00" style="width:100%"></div>' +
-      '<div><label class="small" for="hrShiftColor">Màu</label><input id="hrShiftColor" type="color" value="#2563eb" style="width:100%;height:38px"></div>' +
+      '<div><label class="small" for="hrShiftColor">Màu</label>' +
+        '<div style="display:flex;gap:6px;align-items:center;margin-bottom:4px">' +
+          '<input id="hrShiftColor" type="color" value="#2563eb" style="width:44px;height:34px;padding:0;border-radius:8px">' +
+          '<input id="hrShiftColorHex" type="text" placeholder="#2563eb" style="flex:1">' +
+        '</div>' +
+        '<div id="hrColorSwatches" style="display:flex;gap:4px;flex-wrap:wrap">' +
+          ['#2563eb', '#0ea5e9', '#16a34a', '#f59e0b', '#dc2626', '#7c3aed', '#94a3b8', '#e6781e'].map(function (c) {
+            return '<button type="button" class="btn" data-swatch="' + c + '" title="' + c + '" style="width:22px;height:22px;padding:0;border-radius:6px;background:' + c + ';border:1px solid rgba(15,23,42,.15)"></button>';
+          }).join('') +
+        '</div></div>' +
       '<div><label class="small" for="hrShiftCapacity">Tối đa/ngày</label><input id="hrShiftCapacity" type="number" min="0" placeholder="0 = không giới hạn" style="width:100%"></div>' +
       '<div style="display:flex;align-items:flex-end;gap:6px"><button type="button" class="btn btn-primary" id="hrShiftSave">Lưu</button><button type="button" class="btn btn-secondary" id="hrShiftReset">Mới</button></div>' +
     '</div>' +
@@ -298,6 +315,7 @@ function hrRenderShifts() {
       document.getElementById('hrShiftStart').value = shift.start || '';
       document.getElementById('hrShiftEnd').value = shift.end || '';
       document.getElementById('hrShiftColor').value = shift.color || '#2563eb';
+      document.getElementById('hrShiftColorHex').value = shift.color || '';
       document.getElementById('hrShiftCapacity').value = shift.capacity || '';
       document.getElementById('hrShiftSave').setAttribute('data-editing', shift.id);
     });
@@ -321,7 +339,7 @@ function hrBindShiftsPage() {
       short: String(document.getElementById('hrShiftShort').value || '').trim(),
       start: document.getElementById('hrShiftStart').value || '',
       end: document.getElementById('hrShiftEnd').value || '',
-      color: document.getElementById('hrShiftColor').value || '#2563eb',
+      color: normalizeHexColor(document.getElementById('hrShiftColorHex').value) || document.getElementById('hrShiftColor').value || '#2563eb',
       capacity: Number(document.getElementById('hrShiftCapacity').value || 0),
       updatedAt: new Date().toISOString()
     };
@@ -334,6 +352,24 @@ function hrBindShiftsPage() {
       return hrLoadShifts();
     }).then(hrRenderShifts).catch(function (err) { toast(err.message, 'error'); });
   });
+  const colorInput = document.getElementById('hrShiftColor');
+  const colorHex = document.getElementById('hrShiftColorHex');
+  if (colorInput && colorHex) {
+    colorInput.addEventListener('input', function () { colorHex.value = colorInput.value; });
+    colorHex.addEventListener('input', function () {
+      const normalized = normalizeHexColor(colorHex.value);
+      if (normalized) colorInput.value = normalized;
+    });
+    ui_box_swatches: {
+      document.querySelectorAll('[data-swatch]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const color = btn.getAttribute('data-swatch');
+          colorInput.value = color;
+          colorHex.value = color;
+        });
+      });
+    }
+  }
   document.getElementById('hrShiftReset').addEventListener('click', function () {
     saveBtn.removeAttribute('data-editing');
     document.getElementById('hrShiftName').value = '';
