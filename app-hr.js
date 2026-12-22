@@ -1081,7 +1081,18 @@ function hrAutoSchedule() {
     d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
     return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
   };
-  const offCount = {};
+  // 3 ngày cuối tuần (T6, T7, CN): mỗi người OFF đúng 1 ngày, chia đều và xoay vòng.
+  const weekendOff = {};
+  Object.keys(weekendGroups).sort().forEach(function (key, groupIndex) {
+    const group = weekendGroups[key];
+    if (!group.length) return;
+    const rotationPeople = employees.filter(function (emp) { return !(useManagerRule && hrIsManager(emp)); });
+    rotationPeople.forEach(function (emp, empIndex) {
+      const day = group[(empIndex + groupIndex) % group.length];
+      if (!weekendOff[day]) weekendOff[day] = {};
+      weekendOff[day][emp.id] = true;
+    });
+  });  const offCount = {};
 
   // Mỗi nhân viên nghỉ đúng 1 ngày trong cụm cuối tuần (T6, T7, CN), xoay vòng ngày nghỉ.
   const weekendGroups = {};
@@ -1168,9 +1179,8 @@ function hrAutoSchedule() {
         if (morningShift) HR_SCHEDULE_DRAFT[date][emp.id] = morningShift.id;
         return;
       }
-      if (sundayWorkers[date] && !sundayWorkers[date][emp.id]) {
-        if (sundayWorkerCount <= 0) { HR_SCHEDULE_DRAFT[date][emp.id] = offShift ? offShift.id : ''; return; }
-        assignOffOrWork(emp);
+      if (weekendOff[date] && weekendOff[date][emp.id]) {
+        HR_SCHEDULE_DRAFT[date][emp.id] = offShift ? offShift.id : '';
         return;
       }
       const dowOfDate = new Date(date + 'T00:00:00').getDay();
