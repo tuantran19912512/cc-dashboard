@@ -888,7 +888,7 @@ function contrastText(hex) {
   html += '</tr></thead><tbody>';
   employees.forEach(function (emp) {
     const isMe = !!(state.session && emp.email && normVi(emp.email) === normVi(state.session.email));
-    html += '<tr' + (isMe ? ' style="background:#eff6ff"' : '') + '><td><strong>' + esc(emp.name) + '</strong>' + (isMe ? ' <span class="chip">Bạn</span>' : '') + '</td>';
+    html += '<tr' + (isMe ? ' style="background:#eff6ff"' : '') + '><td' + (isMe ? ' style="box-shadow:inset 3px 0 0 #2563eb" title="Tài khoản của bạn"' : '') + '><strong>' + esc(emp.name) + '</strong></td>';
     dates.forEach(function (date) {
       const dow = new Date(date + 'T00:00:00').getDay();
       const weekend = dow === 0 || dow === 6;
