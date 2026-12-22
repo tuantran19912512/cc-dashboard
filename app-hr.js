@@ -966,20 +966,15 @@ function hrAutoSchedule() {
     const order = employees.map(function (_, index) { return employees[(index + dayIndex) % employees.length]; });
     order.forEach(function (emp) {
       if (useManagerRule && hrIsManager(emp)) {
-        // Quản lý/trưởng bộ phận: ca 44h/tuần, chỉ đi ca sáng (CS), T7 đi làm được, CN mặc định OFF.
+        // Quản lý/trưởng bộ phận: không áp quy tắc của nhân viên.
+        // Ngày thường: full CS. T7/CN: tùy biến (giữ nguyên nếu đã có, không tự xếp).
         const dowManager = new Date(date + 'T00:00:00').getDay();
-        if (dowManager === 0) {
-          HR_SCHEDULE_DRAFT[date][emp.id] = offShift ? offShift.id : '';
+        if (dowManager === 0 || dowManager === 6) {
+          if (!HR_SCHEDULE_DRAFT[date][emp.id]) HR_SCHEDULE_DRAFT[date][emp.id] = '';
           return;
         }
         const morningShift = workShifts.filter(function (shift) { return normVi(shift.short || shift.name).replace(/\s+/g, '').indexOf('cs') === 0; })[0];
-        const target = morningShift || workShifts[0];
-        if (target) {
-          HR_SCHEDULE_DRAFT[date][emp.id] = target.id;
-          workersToday++;
-          dayCount[target.id]++;
-          empShiftCount[emp.id][target.id]++;
-        }
+        if (morningShift) HR_SCHEDULE_DRAFT[date][emp.id] = morningShift.id;
         return;
       }
       if (sundayWorkers[date] && !sundayWorkers[date][emp.id]) {
