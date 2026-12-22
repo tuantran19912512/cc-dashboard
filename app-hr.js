@@ -139,6 +139,9 @@ function hrBindUsersPage() {
 // =====================================================================
 // Danh sách nhân viên
 // =====================================================================
+function hrIsManager(emp) {
+  return normVi((emp && emp.position) || '').indexOf('quan ly') >= 0;
+}
 function hrLoadEmployees() {
   return db.collection('hrEmployees').get().then(function (snap) {
     HR_EMPLOYEES = [];
@@ -162,7 +165,7 @@ function hrEmployeesPageHtml() {
       '<div><label class="small" for="hrEmpTeam">Nhóm / Team</label><select id="hrEmpTeam" class="select" style="width:100%">' + HR_TEAMS.map(function (v) { return '<option value="' + esc(v) + '">' + esc(v) + '</option>'; }).join('') + '</select></div>' +
       field('hrEmpStart', 'Ngày vào làm', 'date') + field('hrEmpEnd', 'Ngày nghỉ việc', 'date') +
       '<div><label class="small" for="hrEmpStatus">Trạng thái</label><select id="hrEmpStatus" class="select" style="width:100%"><option value="active">Đang làm</option><option value="inactive">Đã nghỉ</option></select></div>' +
-      '<div><label class="small" for="hrEmpExclude">Loại trừ</label><select id="hrEmpExclude" class="select" style="width:100%"><option value="">Không loại trừ</option><option value="schedule">Khỏi sắp lịch</option><option value="bonus">Khỏi tính thưởng</option><option value="both">Khỏi cả hai</option></select></div>' +
+
       '<div style="display:flex;align-items:flex-end;gap:6px"><button type="button" class="btn btn-primary" id="hrEmpSave">Lưu</button><button type="button" class="btn btn-secondary" id="hrEmpReset">Mới</button></div>' +
     '</div>' +
     '<div class="table-scroll"><table class="data-table"><thead><tr><th>MSNV</th><th>Họ tên</th><th>Chức vụ</th><th>Team</th><th>SĐT</th><th>Email</th><th>Vào làm</th><th>Nghỉ việc</th><th>Trạng thái</th><th></th></tr></thead><tbody id="hrEmpBody"><tr><td colspan="10">Đang tải...</td></tr></tbody></table></div>' +
@@ -179,7 +182,7 @@ function hrRenderEmployees() {
       '<td>' + esc(emp.phone || '') + '</td><td>' + esc(emp.email || '') + '</td>' +
       '<td class="nowrap">' + esc(emp.startDate || '') + '</td><td class="nowrap">' + esc(emp.endDate || '') + '</td>' +
       '<td>' + (emp.status === 'inactive' ? '<span class="chip chip-warn">Đã nghỉ</span>' : '<span class="chip chip-ok">Đang làm</span>') +
-        (emp.exclude ? ' <span class="chip chip-danger">' + esc({ schedule: 'Loại: sắp lịch', bonus: 'Loại: thưởng', both: 'Loại: lịch + thưởng' }[emp.exclude] || emp.exclude) + '</span>' : '') + '</td>' +
+        (hrIsManager(emp) ? ' <span class="chip chip-brand">Quản lý</span>' : '') + '</td>' +
       '<td class="nowrap"><button type="button" class="btn btn-ghost btn-sm" data-hr-emp-edit="' + esc(emp.id) + '">Sửa</button>' +
       '<button type="button" class="btn btn-ghost btn-sm" data-hr-emp-del="' + esc(emp.id) + '">Xóa</button></td></tr>';
   }).join('') || '<tr><td colspan="10" class="muted">Chưa có nhân viên nào.</td></tr>';
@@ -196,7 +199,6 @@ function hrRenderEmployees() {
       document.getElementById('hrEmpStart').value = emp.startDate || '';
       document.getElementById('hrEmpEnd').value = emp.endDate || '';
       document.getElementById('hrEmpStatus').value = emp.status || 'active';
-      document.getElementById('hrEmpExclude').value = emp.exclude || '';
       document.getElementById('hrEmpSave').setAttribute('data-editing', emp.id);
     });
   });
@@ -228,7 +230,6 @@ function hrBindEmployeesPage() {
       startDate: String(document.getElementById('hrEmpStart').value || ''),
       endDate: String(document.getElementById('hrEmpEnd').value || ''),
       status: document.getElementById('hrEmpStatus').value,
-      exclude: String(document.getElementById('hrEmpExclude').value || ''),
       updatedAt: new Date().toISOString()
     };
     const editingId = saveBtn.getAttribute('data-editing');
@@ -239,14 +240,12 @@ function hrBindEmployeesPage() {
       toast('Đã lưu nhân viên ' + name + '.', 'ok');
       saveBtn.removeAttribute('data-editing');
       ['hrEmpCode', 'hrEmpName', 'hrEmpPhone', 'hrEmpEmail', 'hrEmpPosition', 'hrEmpTeam', 'hrEmpStart', 'hrEmpEnd'].forEach(function (id) { document.getElementById(id).value = ''; });
-      document.getElementById('hrEmpExclude').value = '';
       return hrLoadEmployees();
     }).then(hrRenderEmployees).catch(function (err) { toast(err.message, 'error'); });
   });
   document.getElementById('hrEmpReset').addEventListener('click', function () {
     saveBtn.removeAttribute('data-editing');
     ['hrEmpCode', 'hrEmpName', 'hrEmpPhone', 'hrEmpEmail', 'hrEmpPosition', 'hrEmpTeam', 'hrEmpStart', 'hrEmpEnd'].forEach(function (id) { document.getElementById(id).value = ''; });
-      document.getElementById('hrEmpExclude').value = '';
   });
 }
 
@@ -463,6 +462,71 @@ function hrBindHolidaysPage() {
 }
 
 // =====================================================================
+// Ràng buộc ca làm việc (vd: Tuấn thứ 2 không làm CC)
+// =====================================================================
+let HR_SHIFT_RULES = [];
+function hrLoadShiftRules() {
+  return db.collection('shiftRules').get().then(function (snap) {
+    HR_SHIFT_RULES = [];
+    snap.forEach(function (docItem) { HR_SHIFT_RULES.push(Object.assign({ id: docItem.id }, docItem.data())); });
+    return HR_SHIFT_RULES;
+  }).catch(function () { HR_SHIFT_RULES = []; return HR_SHIFT_RULES; });
+}
+function hrForbiddenShifts(empId, dow) {
+  const out = [];
+  HR_SHIFT_RULES.forEach(function (rule) {
+    if (rule.employeeId !== empId || Number(rule.dow) !== Number(dow)) return;
+    (rule.forbidden || []).forEach(function (id) { if (out.indexOf(id) < 0) out.push(id); });
+  });
+  return out;
+}
+function openShiftRulesDialog() {
+  const ui = openModal('shiftRulesModal', 760);
+  const dowOptions = [['1', 'Thứ 2'], ['2', 'Thứ 3'], ['3', 'Thứ 4'], ['4', 'Thứ 5'], ['5', 'Thứ 6'], ['6', 'Thứ 7'], ['0', 'Chủ nhật']];
+  const dowName = { '0': 'CN', '1': 'T2', '2': 'T3', '3': 'T4', '4': 'T5', '5': 'T6', '6': 'T7' };
+  ui.box.innerHTML =
+    '<div style="display:flex;align-items:center;gap:10px"><h3 style="margin:0;flex:1">Ràng buộc ca làm việc</h3><button type="button" class="btn btn-ghost btn-sm" id="srClose">Đóng</button></div>' +
+    '<p class="small muted" style="margin:0">Ví dụ: Trần Thái Tuấn thứ 2 không làm ca chiều (CC) - khi bấm Sắp tự động sẽ không xếp CC cho người đó vào thứ 2 (các ca khác vẫn xếp bình thường).</p>' +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px">' +
+      '<div><label class="small" for="srEmp">Nhân viên</label><select id="srEmp" class="select" style="width:100%"></select></div>' +
+      '<div><label class="small" for="srDow">Thứ</label><select id="srDow" class="select" style="width:100%">' + dowOptions.map(function (o) { return '<option value="' + o[0] + '">' + o[1] + '</option>'; }).join('') + '</select></div>' +
+    '</div>' +
+    '<div><label class="small">Ca không được xếp</label><div id="srShifts" style="display:flex;gap:10px;flex-wrap:wrap"></div></div>' +
+    '<div style="display:flex;justify-content:flex-end"><button type="button" class="btn btn-primary" id="srAdd">Thêm ràng buộc</button></div>' +
+    '<div class="table-scroll"><table class="data-table"><thead><tr><th>Nhân viên</th><th>Thứ</th><th>Ca bị cấm</th><th></th></tr></thead><tbody id="srBody"></tbody></table></div>';
+  document.getElementById('srClose').onclick = function () { ui.modal.remove(); };
+  function renderRules() {
+    document.getElementById('srBody').innerHTML = HR_SHIFT_RULES.map(function (rule) {
+      return '<tr><td>' + esc(rule.employeeName || rule.employeeId) + '</td><td>' + esc(dowName[String(rule.dow)] || rule.dow) + '</td>' +
+        '<td>' + (rule.forbidden || []).map(function (id) { const sh = HR_SHIFTS.filter(function (x) { return x.id === id; })[0]; return esc(sh ? (sh.short || sh.name) : id); }).join(', ') + '</td>' +
+        '<td><button type="button" class="btn btn-ghost btn-sm" data-sr-del="' + esc(rule.id) + '">Xóa</button></td></tr>';
+    }).join('') || '<tr><td colspan="4" class="muted">Chưa có ràng buộc nào.</td></tr>';
+    ui.box.querySelectorAll('[data-sr-del]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        db.collection('shiftRules').doc(btn.getAttribute('data-sr-del')).delete().then(hrLoadShiftRules).then(renderRules).catch(function (err) { toast(err.message, 'error'); });
+      });
+    });
+  }
+  ui.box.querySelector('#srEmp').addEventListener('change', function () {});
+  Promise.all([hrLoadEmployees(), hrLoadShifts(), hrLoadShiftRules()]).then(function () {
+    document.getElementById('srEmp').innerHTML = HR_EMPLOYEES.filter(function (e) { return e.status !== 'inactive'; }).map(function (e) {
+      return '<option value="' + esc(e.id) + '">' + esc(e.name) + '</option>';
+    }).join('');
+    document.getElementById('srShifts').innerHTML = HR_SHIFTS.map(function (sh) {
+      return '<label class="small" style="display:flex;gap:4px;align-items:center"><input type="checkbox" class="sr-shift" value="' + esc(sh.id) + '">' + esc(sh.short || sh.name) + '</label>';
+    }).join('');
+    renderRules();
+  });
+  document.getElementById('srAdd').onclick = function () {
+    const empId = document.getElementById('srEmp').value;
+    const emp = HR_EMPLOYEES.filter(function (e) { return e.id === empId; })[0];
+    const dow = document.getElementById('srDow').value;
+    const forbidden = Array.from(ui.box.querySelectorAll('.sr-shift')).filter(function (cb) { return cb.checked; }).map(function (cb) { return cb.value; });
+    if (!empId || !forbidden.length) { toast('Chọn nhân viên và ít nhất 1 ca bị cấm.', 'warn'); return; }
+    db.collection('shiftRules').add({ employeeId: empId, employeeName: emp ? emp.name : '', dow: Number(dow), forbidden: forbidden }).then(hrLoadShiftRules).then(renderRules).catch(function (err) { toast(err.message, 'error'); });
+  };
+}
+// =====================================================================
 // Sắp lịch làm việc
 // =====================================================================
 let HR_SCHEDULE_DRAFT = {};
@@ -475,6 +539,7 @@ function hrSchedulePageHtml() {
       '<div style="display:flex;gap:8px;align-items:center;margin-left:auto;flex-wrap:wrap">' +
         '<input type="month" id="hrSchedMonth" value="' + esc(HR_SCHEDULE_MONTH) + '">' +
         '<button type="button" class="btn btn-primary" id="hrSchedAuto">⚡ Sắp tự động</button>' +
+        '<button type="button" class="btn btn-secondary" id="hrSchedRules">🚫 Ràng buộc ca</button>' +
         '<button type="button" class="btn btn-secondary" id="hrSchedClear">Xóa lịch tháng</button>' +
         '<button type="button" class="btn btn-primary" id="hrSchedSave">💾 Lưu lịch</button>' +
       '</div></div>' +
@@ -499,7 +564,7 @@ function hrLoadSchedule(month) {
   const dates = hrPeriodDates(month);
   const first = dates[0];
   const last = dates[dates.length - 1];
-  return Promise.all([hrLoadEmployees(), hrLoadShifts(), hrLoadHolidays()]).then(function () {
+  return Promise.all([hrLoadEmployees(), hrLoadShifts(), hrLoadHolidays(), hrLoadShiftRules()]).then(function () {
     return db.collection('schedules')
       .where(firebase.firestore.FieldPath.documentId(), '>=', first)
       .where(firebase.firestore.FieldPath.documentId(), '<=', last)
@@ -602,6 +667,10 @@ function hrRenderScheduleGrid() {
       const date = select.getAttribute('data-date');
       const empId = select.getAttribute('data-emp');
       if (!HR_SCHEDULE_DRAFT[date]) HR_SCHEDULE_DRAFT[date] = {};
+      const dowSel = new Date(date + 'T00:00:00').getDay();
+      if (select.value && hrForbiddenShifts(empId, dowSel).indexOf(select.value) >= 0) {
+        toast('Ca này đang bị ràng buộc cấm cho nhân viên vào thứ này.', 'warn');
+      }
       HR_SCHEDULE_DRAFT[date][empId] = select.value;
       HR_SCHEDULE_CHANGED[date] = true;
     });
@@ -626,7 +695,7 @@ function hrSaveSchedule() {
 
 function hrAutoSchedule() {
   if (!HR_EMPLOYEES.length || !HR_SHIFTS.length) { toast('Cần có nhân viên và ca làm việc.', 'warn'); return; }
-  const employees = HR_EMPLOYEES.filter(function (emp) { return emp.status !== 'inactive' && emp.exclude !== 'schedule' && emp.exclude !== 'both'; });
+  const employees = HR_EMPLOYEES.filter(function (emp) { return emp.status !== 'inactive'; });
   const offPattern = /^(off|p|cd|b)$|\/2/;
   const workShifts = HR_SHIFTS.filter(function (shift) {
     const key = normVi(shift.short || shift.name).replace(/\s+/g, '');
@@ -675,8 +744,11 @@ function hrAutoSchedule() {
         HR_SCHEDULE_DRAFT[date][emp.id] = offShift ? offShift.id : '';
         return;
       }
+      const dowOfDate = new Date(date + 'T00:00:00').getDay();
+      const forbidden = hrForbiddenShifts(emp.id, dowOfDate);
       let best = null;
       workShifts.forEach(function (shift) {
+        if (forbidden.indexOf(shift.id) >= 0) return;
         const own = empShiftCount[emp.id][shift.id] || 0;
         const cover = dayCount[shift.id] || 0;
         const score = own * 100 + cover;
@@ -700,6 +772,8 @@ function hrAutoSchedule() {
     hrLoadSchedule(HR_SCHEDULE_MONTH).then(hrRenderScheduleGrid);
   });
   document.getElementById('hrSchedAuto').addEventListener('click', hrAutoSchedule);
+  const rulesBtn = document.getElementById('hrSchedRules');
+  if (rulesBtn) rulesBtn.addEventListener('click', openShiftRulesDialog);
   document.getElementById('hrSchedSave').addEventListener('click', hrSaveSchedule);
   document.getElementById('hrSchedClear').addEventListener('click', function () {
     if (!confirm('Xóa toàn bộ lịch của tháng ' + HR_SCHEDULE_MONTH + '?')) return;
