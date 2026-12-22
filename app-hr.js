@@ -560,7 +560,7 @@ function hrRenderScheduleGrid() {
     const dow = new Date(date + 'T00:00:00').getDay();
     const weekend = dow === 0 || dow === 6;
     const holiday = hrIsHoliday(date);
-    html += '<th style="min-width:54px;' + ((weekend || holiday) ? 'background:#fef2f2;' : '') + '">' + day + (holiday ? ' 🎉' : '') + '</th>';
+    html += '<th style="min-width:54px;' + (holiday ? 'background:#fef2f2;' : (weekend ? 'background:#f8fafc;' : '')) + '">' + day + (holiday ? ' 🎉' : '') + '</th>';
   });
   html += '</tr></thead><tbody>';
   employees.forEach(function (emp) {
@@ -570,8 +570,8 @@ function hrRenderScheduleGrid() {
       const weekend = dow === 0 || dow === 6;
       const holiday = hrIsHoliday(date);
       const value = (HR_SCHEDULE_DRAFT[date] || {})[emp.id] || '';
-      if (weekend || holiday) {
-        html += '<td style="background:#f8fafc;text-align:center" class="muted small">—</td>';
+      if (holiday) {
+        html += '<td style="background:#f8fafc;text-align:center" class="muted small">🎉</td>';
       } else {
         html += '<td><select class="sched-cell" data-date="' + date + '" data-emp="' + emp.id + '" style="width:100%;min-width:48px;padding:3px;border-radius:6px;border:1px solid #d7dfeb">' +
           '<option value=""></option>' +
@@ -622,8 +622,7 @@ function hrAutoSchedule() {
   const employees = HR_EMPLOYEES.filter(function (emp) { return emp.status !== 'inactive'; });
   const dates = hrPeriodDates(HR_SCHEDULE_MONTH);
   dates.forEach(function (date) {
-    const dow = new Date(date + 'T00:00:00').getDay();
-    if (dow === 0 || dow === 6 || hrIsHoliday(date)) return;
+    if (hrIsHoliday(date)) return;
     if (!HR_SCHEDULE_DRAFT[date]) HR_SCHEDULE_DRAFT[date] = {};
     employees.forEach(function (emp, index) {
       if (HR_SCHEDULE_DRAFT[date][emp.id]) return;
