@@ -260,12 +260,13 @@ function hrShiftsPageHtml() {
     '<div class="panel-head"><h3>Ca làm việc</h3><span class="chip" id="hrShiftCount"></span></div>' +
     '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:10px">' +
       '<div><label class="small" for="hrShiftName">Tên ca *</label><input id="hrShiftName" type="text" placeholder="Ca sáng" style="width:100%"></div>' +
+      '<div><label class="small" for="hrShiftShort">Viết tắt</label><input id="hrShiftShort" type="text" placeholder="CS / HC / CC" style="width:100%"></div>' +
       '<div><label class="small" for="hrShiftStart">Bắt đầu</label><input id="hrShiftStart" type="time" value="08:00" style="width:100%"></div>' +
       '<div><label class="small" for="hrShiftEnd">Kết thúc</label><input id="hrShiftEnd" type="time" value="17:00" style="width:100%"></div>' +
       '<div><label class="small" for="hrShiftColor">Màu</label><input id="hrShiftColor" type="color" value="#2563eb" style="width:100%;height:38px"></div>' +
       '<div style="display:flex;align-items:flex-end;gap:6px"><button type="button" class="btn btn-primary" id="hrShiftSave">Lưu</button><button type="button" class="btn btn-secondary" id="hrShiftReset">Mới</button></div>' +
     '</div>' +
-    '<div class="table-scroll"><table class="data-table"><thead><tr><th>Tên ca</th><th>Giờ</th><th>Màu</th><th></th></tr></thead><tbody id="hrShiftBody"><tr><td colspan="4">Đang tải...</td></tr></tbody></table></div>' +
+    '<div class="table-scroll"><table class="data-table"><thead><tr><th>Viết tắt</th><th>Tên ca</th><th>Giờ</th><th>Màu</th><th></th></tr></thead><tbody id="hrShiftBody"><tr><td colspan="5">Đang tải...</td></tr></tbody></table></div>' +
   '</div>';
 }
 function hrRenderShifts() {
@@ -274,7 +275,8 @@ function hrRenderShifts() {
   const count = document.getElementById('hrShiftCount');
   if (count) count.textContent = HR_SHIFTS.length + ' ca';
   body.innerHTML = HR_SHIFTS.map(function (shift) {
-    return '<tr><td><strong>' + esc(shift.name || '') + '</strong></td>' +
+    return '<tr><td><span class="chip">' + esc(shift.short || shift.name || '') + '</span></td>' +
+      '<td><strong>' + esc(shift.name || '') + '</strong></td>' +
       '<td>' + esc(shift.start || '') + ' - ' + esc(shift.end || '') + '</td>' +
       '<td><span style="display:inline-block;width:18px;height:18px;border-radius:5px;background:' + esc(shift.color || '#2563eb') + '"></span> ' + esc(shift.color || '') + '</td>' +
       '<td class="nowrap"><button type="button" class="btn btn-ghost btn-sm" data-hr-shift-edit="' + esc(shift.id) + '">Sửa</button>' +
@@ -285,6 +287,7 @@ function hrRenderShifts() {
       const shift = HR_SHIFTS.filter(function (x) { return x.id === btn.getAttribute('data-hr-shift-edit'); })[0];
       if (!shift) return;
       document.getElementById('hrShiftName').value = shift.name || '';
+      document.getElementById('hrShiftShort').value = shift.short || '';
       document.getElementById('hrShiftStart').value = shift.start || '';
       document.getElementById('hrShiftEnd').value = shift.end || '';
       document.getElementById('hrShiftColor').value = shift.color || '#2563eb';
@@ -307,6 +310,7 @@ function hrBindShiftsPage() {
     if (!name) { toast('Hãy nhập tên ca.', 'warn'); return; }
     const data = {
       name: name,
+      short: String(document.getElementById('hrShiftShort').value || '').trim(),
       start: document.getElementById('hrShiftStart').value || '',
       end: document.getElementById('hrShiftEnd').value || '',
       color: document.getElementById('hrShiftColor').value || '#2563eb',
@@ -324,6 +328,7 @@ function hrBindShiftsPage() {
   document.getElementById('hrShiftReset').addEventListener('click', function () {
     saveBtn.removeAttribute('data-editing');
     document.getElementById('hrShiftName').value = '';
+    document.getElementById('hrShiftShort').value = '';
   });
 }
 
@@ -472,18 +477,20 @@ function hrSchedulePageHtml() {
   '</div>';
 }
 
-function hrMonthDates(month) {
+function hrPeriodDates(month) {
   const parts = String(month).split('-').map(Number);
-  const days = new Date(parts[0], parts[1], 0).getDate();
+  const startDay = Number(HR_WORK_PERIOD.startDay) || 1;
+  const from = new Date(parts[0], parts[1] - 1, startDay);
+  const to = new Date(parts[0], parts[1], startDay - 1);
   const out = [];
-  for (let day = 1; day <= days; day++) {
-    out.push(month + '-' + (day < 10 ? '0' + day : day));
+  for (let d = new Date(from); d <= to; d.setDate(d.getDate() + 1)) {
+    out.push(d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2));
   }
   return out;
 }
 
 function hrLoadSchedule(month) {
-  const dates = hrMonthDates(month);
+  const dates = hrPeriodDates(month);
   const first = dates[0];
   const last = dates[dates.length - 1];
   return Promise.all([hrLoadEmployees(), hrLoadShifts(), hrLoadHolidays()]).then(function () {
@@ -510,7 +517,7 @@ function hrIsHoliday(dateStr) {
 function hrRenderScheduleGrid() {
   const grid = document.getElementById('hrSchedGrid');
   if (!grid) return;
-  const dates = hrMonthDates(HR_SCHEDULE_MONTH);
+  const dates = hrPeriodDates(HR_SCHEDULE_MONTH);
   const employees = HR_EMPLOYEES.filter(function (emp) { return emp.status !== 'inactive'; });
   if (!employees.length || !HR_SHIFTS.length) {
     grid.innerHTML = '<div class="empty-state" style="padding:20px">' +
@@ -522,9 +529,10 @@ function hrRenderScheduleGrid() {
     if (seedBtn) {
       seedBtn.addEventListener('click', function () {
         const defaults = [
-          { name: 'Ca sáng', start: '08:00', end: '12:00', color: '#2563eb' },
-          { name: 'Ca chiều', start: '13:00', end: '17:00', color: '#0ea5e9' },
-          { name: 'Ca tối', start: '17:00', end: '21:00', color: '#7c3aed' }
+          { name: 'Ca sáng', short: 'CS', start: '08:00', end: '12:00', color: '#2563eb' },
+          { name: 'Ca chiều', short: 'CC', start: '13:00', end: '17:00', color: '#0ea5e9' },
+          { name: 'Ca tối', short: 'CT', start: '17:00', end: '21:00', color: '#7c3aed' },
+          { name: 'Hành chánh', short: 'HC', start: '08:00', end: '17:00', color: '#16a34a' }
         ];
         Promise.all(defaults.map(function (shift) { return db.collection('shifts').add(shift); })).then(function () {
           toast('Đã tạo 3 ca mặc định.', 'ok');
@@ -536,7 +544,17 @@ function hrRenderScheduleGrid() {
     if (goBtn) goBtn.addEventListener('click', function () { setPage('hr-employees'); });
     return;
   }
-  let html = '<table class="data-table"><thead><tr><th style="min-width:150px">Nhân viên</th>';
+  const segments = [];
+  dates.forEach(function (date) {
+    const key = date.slice(0, 7);
+    if (!segments.length || segments[segments.length - 1].key !== key) segments.push({ key: key, count: 0 });
+    segments[segments.length - 1].count++;
+  });
+  let html = '<table class="data-table"><thead><tr><th rowspan="2" style="min-width:150px">Nhân viên</th>';
+  segments.forEach(function (segment) {
+    html += '<th colspan="' + segment.count + '" style="text-align:center;background:#eef2ff">Tháng ' + Number(segment.key.slice(5)) + '/' + segment.key.slice(0, 4) + '</th>';
+  });
+  html += '</tr><tr>';
   dates.forEach(function (date) {
     const day = Number(date.slice(8));
     const dow = new Date(date + 'T00:00:00').getDay();
@@ -558,7 +576,7 @@ function hrRenderScheduleGrid() {
         html += '<td><select class="sched-cell" data-date="' + date + '" data-emp="' + emp.id + '" style="width:100%;min-width:48px;padding:3px;border-radius:6px;border:1px solid #d7dfeb">' +
           '<option value=""></option>' +
           HR_SHIFTS.map(function (shift) {
-            return '<option value="' + esc(shift.id) + '"' + (value === shift.id ? ' selected' : '') + '>' + esc(shift.name) + '</option>';
+            return '<option value="' + esc(shift.id) + '"' + (value === shift.id ? ' selected' : '') + '>' + esc(shift.short || shift.name) + '</option>';
           }).join('') +
         '</select></td>';
       }
@@ -597,7 +615,7 @@ function hrSaveSchedule() {
 function hrAutoSchedule() {
   if (!HR_EMPLOYEES.length || !HR_SHIFTS.length) { toast('Cần có nhân viên và ca làm việc.', 'warn'); return; }
   const employees = HR_EMPLOYEES.filter(function (emp) { return emp.status !== 'inactive'; });
-  const dates = hrMonthDates(HR_SCHEDULE_MONTH);
+  const dates = hrPeriodDates(HR_SCHEDULE_MONTH);
   dates.forEach(function (date) {
     const dow = new Date(date + 'T00:00:00').getDay();
     if (dow === 0 || dow === 6 || hrIsHoliday(date)) return;
@@ -625,7 +643,7 @@ function hrBindSchedulePage() {
   document.getElementById('hrSchedSave').addEventListener('click', hrSaveSchedule);
   document.getElementById('hrSchedClear').addEventListener('click', function () {
     if (!confirm('Xóa toàn bộ lịch của tháng ' + HR_SCHEDULE_MONTH + '?')) return;
-    hrMonthDates(HR_SCHEDULE_MONTH).forEach(function (date) {
+    hrPeriodDates(HR_SCHEDULE_MONTH).forEach(function (date) {
       HR_SCHEDULE_DRAFT[date] = {};
       HR_SCHEDULE_CHANGED[date] = true;
     });
