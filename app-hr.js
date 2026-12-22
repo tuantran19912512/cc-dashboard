@@ -738,6 +738,7 @@ function hrSchedulePageHtml() {
       '</div></div>' +
     '<p class="small muted" style="margin:0 0 10px">Chọn ca cho từng nhân viên/ngày (thủ công) hoặc bấm Sắp tự động để chia đều nhân viên vào các ca cho các ngày làm việc. Cuối tuần và ngày lễ được để trống.</p>' +
     '<div class="table-scroll" id="hrSchedGrid"><p class="muted small">Đang tải...</p></div>' +
+    '<div id="hrSchedSummary" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px"></div>' +
   '</div>';
 }
 
@@ -873,6 +874,30 @@ function hrRenderScheduleGrid() {
   if (periodChip) {
     const period = hrPeriodDates(HR_SCHEDULE_MONTH);
     periodChip.textContent = 'Kỳ công: ' + period[0].split('-').reverse().join('/') + ' - ' + period[period.length - 1].split('-').reverse().join('/');
+  }
+  // Thống kê số ca theo từng loại - ca nửa (/2) tính 0,5 công nhưng vẫn đếm 1 lần ca.
+  const summaryEl = document.getElementById('hrSchedSummary');
+  if (summaryEl) {
+    const counts = {};
+    Object.keys(HR_SCHEDULE_DRAFT).forEach(function (date) {
+      const assign = HR_SCHEDULE_DRAFT[date] || {};
+      Object.keys(assign).forEach(function (empId) {
+        const shiftId = assign[empId];
+        if (!shiftId) return;
+        counts[shiftId] = (counts[shiftId] || 0) + 1;
+      });
+    });
+    const items = HR_SHIFTS.filter(function (shift) { return counts[shift.id]; }).map(function (shift) {
+      const shortName = String(shift.short || shift.name || '');
+      const factor = Number(shift.factor) || (/\/2/.test(shortName) ? 0.5 : 1);
+      const count = counts[shift.id];
+      return { label: shortName, count: count, work: count * factor, color: shift.color || '#2563eb' };
+    });
+    const totalWork = items.reduce(function (sum, item) { return sum + item.work; }, 0);
+    summaryEl.innerHTML = items.map(function (item) {
+      return '<span class="chip" style="border-color:' + item.color + '55;background:' + item.color + '22">' + esc(item.label) + ': <b>' + item.count + '</b>' +
+        (item.work !== item.count ? ' (' + item.work.toLocaleString('vi-VN') + ' công)' : '') + '</span>';
+    }).join(' ') + '<span class="chip chip-ok">Tổng công: ' + totalWork.toLocaleString('vi-VN') + '</span>';
   }
   grid.querySelectorAll('.sched-cell').forEach(function (select) {
     select.addEventListener('change', function () {
