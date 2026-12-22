@@ -146,7 +146,11 @@ function hrLoadEmployees() {
   return db.collection('hrEmployees').get().then(function (snap) {
     HR_EMPLOYEES = [];
     snap.forEach(function (docItem) { HR_EMPLOYEES.push(Object.assign({ id: docItem.id }, docItem.data())); });
-    HR_EMPLOYEES.sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'vi'); });
+    HR_EMPLOYEES.sort(function (a, b) {
+      const dateA = String(a.startDate || '9999-99-99');
+      const dateB = String(b.startDate || '9999-99-99');
+      return dateA.localeCompare(dateB) || String(a.name || '').localeCompare(String(b.name || ''), 'vi');
+    });
     return HR_EMPLOYEES;
   }).catch(function () { HR_EMPLOYEES = []; return HR_EMPLOYEES; });
 }
@@ -790,7 +794,9 @@ function hrRenderScheduleGrid() {
     .sort(function (a, b) {
       const managerDiff = (hrIsManager(b) ? 1 : 0) - (hrIsManager(a) ? 1 : 0);
       if (managerDiff) return managerDiff;
-      return String(a.name || '').localeCompare(String(b.name || ''), 'vi');
+      const dateA = String(a.startDate || '9999-99-99');
+      const dateB = String(b.startDate || '9999-99-99');
+      return dateA.localeCompare(dateB) || String(a.name || '').localeCompare(String(b.name || ''), 'vi');
     });
   if (!employees.length || !HR_SHIFTS.length) {
     grid.innerHTML = '<div class="empty-state" style="padding:20px">' +
