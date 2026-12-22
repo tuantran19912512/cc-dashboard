@@ -584,6 +584,12 @@ function hrLoadSchedule(month) {
 function hrIsHoliday(dateStr) {
   return HR_HOLIDAYS.some(function (holiday) { return holiday.date === dateStr; });
 }
+// Chỉ Tết Nguyên đán mới nghỉ toàn bộ - các ngày lễ khác vẫn có thể đi làm và xếp ca.
+function hrIsTetHoliday(dateStr) {
+  return HR_HOLIDAYS.some(function (holiday) {
+    return holiday.date === dateStr && normVi(holiday.name || '').indexOf('tet nguyen dan') >= 0;
+  });
+}
 
 function hrRenderScheduleGrid() {
   const grid = document.getElementById('hrSchedGrid');
@@ -642,7 +648,7 @@ function hrRenderScheduleGrid() {
       const weekend = dow === 0 || dow === 6;
       const holiday = hrIsHoliday(date);
       const value = (HR_SCHEDULE_DRAFT[date] || {})[emp.id] || '';
-      if (holiday) {
+      if (hrIsTetHoliday(date)) {
         html += '<td style="background:#f8fafc;text-align:center" class="muted small">🎉</td>';
       } else {
         html += '<td><select class="sched-cell" data-date="' + date + '" data-emp="' + emp.id + '" style="width:100%;min-width:48px;padding:3px;border-radius:6px;border:1px solid #d7dfeb">' +
@@ -703,7 +709,7 @@ function hrAutoSchedule() {
   });
   if (!workShifts.length) { toast('Chưa có ca làm việc hợp lệ (ngoài OFF/P/CĐ/B/ca nửa).', 'warn'); return; }
   const offShift = HR_SHIFTS.filter(function (shift) { return normVi(shift.short || shift.name).replace(/\s+/g, '') === 'off'; })[0] || null;
-  const dates = hrPeriodDates(HR_SCHEDULE_MONTH).filter(function (date) { return !hrIsHoliday(date); });
+  const dates = hrPeriodDates(HR_SCHEDULE_MONTH).filter(function (date) { return !hrIsTetHoliday(date); });
 
   // Mỗi nhân viên nghỉ đúng 1 ngày trong cụm cuối tuần (T6, T7, CN), xoay vòng ngày nghỉ.
   const weekendGroups = {};
