@@ -147,6 +147,8 @@ function hrLoadEmployees() {
     return HR_EMPLOYEES;
   }).catch(function () { HR_EMPLOYEES = []; return HR_EMPLOYEES; });
 }
+const HR_POSITIONS = ['Kỹ thuật viên', 'Trưởng nhóm', 'Quản lý', 'Nhân viên CSKH', 'Thực tập sinh', 'Khác'];
+const HR_TEAMS = ['Kỹ thuật online', 'CSKH', 'Bảo hành', 'Khác'];
 function hrEmployeesPageHtml() {
   function field(id, label, type, extra) {
     return '<div><label class="small" for="' + id + '">' + label + '</label><input id="' + id + '" type="' + type + '"' + (extra || '') + ' style="width:100%"></div>';
@@ -155,7 +157,9 @@ function hrEmployeesPageHtml() {
     '<div class="panel-head"><h3>Nhân sự team</h3><span class="chip" id="hrEmpCount"></span></div>' +
     '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:10px">' +
       field('hrEmpCode', 'MSNV', 'text') + field('hrEmpName', 'Họ tên *', 'text') + field('hrEmpPhone', 'SĐT', 'text') +
-      field('hrEmpEmail', 'Email', 'email') + field('hrEmpPosition', 'Chức vụ', 'text') + field('hrEmpTeam', 'Nhóm / Team', 'text') +
+      field('hrEmpEmail', 'Email', 'email') +
+      '<div><label class="small" for="hrEmpPosition">Chức vụ</label><select id="hrEmpPosition" class="select" style="width:100%">' + HR_POSITIONS.map(function (v) { return '<option value="' + esc(v) + '">' + esc(v) + '</option>'; }).join('') + '</select></div>' +
+      '<div><label class="small" for="hrEmpTeam">Nhóm / Team</label><select id="hrEmpTeam" class="select" style="width:100%">' + HR_TEAMS.map(function (v) { return '<option value="' + esc(v) + '">' + esc(v) + '</option>'; }).join('') + '</select></div>' +
       field('hrEmpStart', 'Ngày vào làm', 'date') + field('hrEmpEnd', 'Ngày nghỉ việc', 'date') +
       '<div><label class="small" for="hrEmpStatus">Trạng thái</label><select id="hrEmpStatus" class="select" style="width:100%"><option value="active">Đang làm</option><option value="inactive">Đã nghỉ</option></select></div>' +
       '<div style="display:flex;align-items:flex-end;gap:6px"><button type="button" class="btn btn-primary" id="hrEmpSave">Lưu</button><button type="button" class="btn btn-secondary" id="hrEmpReset">Mới</button></div>' +
