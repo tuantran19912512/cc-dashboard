@@ -1289,8 +1289,9 @@ function hrSwapPageHtml() {
     '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:10px">' +
       '<div><label class="small" for="hrSwapDate">Ngày</label><input id="hrSwapDate" type="date" value="' + today + '" style="width:100%"></div>' +
       '<div><label class="small" for="hrSwapEmp">Nhân viên</label><select id="hrSwapEmp" class="select" style="width:100%"></select></div>' +
+      '<div><label class="small" for="hrSwapWith">Đổi với nhân viên *</label><select id="hrSwapWith" class="select" style="width:100%"></select></div>' +
       '<div><label class="small" for="hrSwapFrom">Ca hiện tại</label><select id="hrSwapFrom" class="select" style="width:100%"></select></div>' +
-      '<div><label class="small" for="hrSwapTo">Đổi sang ca</label><select id="hrSwapTo" class="select" style="width:100%"></select></div>' +
+      '<div><label class="small" for="hrSwapTo">Ca của người đổi cùng</label><select id="hrSwapTo" class="select" disabled style="width:100%;background:#f8fafc"></select></div>' +
       '<div><label class="small" for="hrSwapNote">Ghi chú</label><input id="hrSwapNote" type="text" style="width:100%"></div>' +
       '<div style="display:flex;align-items:flex-end;gap:6px"><button type="button" class="btn btn-primary" id="hrSwapRun">' + (canManageSchedule() ? '🔁 Đổi ca ngay' : '📨 Gửi yêu cầu đổi ca') + '</button></div>' +
     '</div>' +
@@ -1311,7 +1312,17 @@ function hrLoadSwapRequests() {
     return HR_SWAP_REQUESTS;
   }).catch(function () { HR_SWAP_REQUESTS = []; return HR_SWAP_REQUESTS; });
 }
-function hrApplyShiftChange(date, employeeId, toShiftId) {
+function hrApplySwap(date, employeeA, employeeB) {
+  const ref = db.collection('schedules').doc(date);
+  return ref.get().then(function (snap) {
+    const assign = (snap.exists && snap.data().assign) || {};
+    const shiftA = assign[employeeA] || '';
+    const shiftB = assign[employeeB] || '';
+    assign[employeeA] = shiftB;
+    assign[employeeB] = shiftA;
+    return ref.set({ date: date, assign: assign, updatedAt: new Date().toISOString() }, { merge: true });
+  });
+}function hrApplyShiftChange(date, employeeId, toShiftId) {
   const ref = db.collection('schedules').doc(date);
   return ref.get().then(function (snap) {
     const assign = (snap.exists && snap.data().assign) || {};
@@ -1340,7 +1351,10 @@ function hrRenderSwapRequests() {
     btn.addEventListener('click', function () {
       const item = HR_SWAP_REQUESTS.filter(function (x) { return x.id === btn.getAttribute('data-swap-ok'); })[0];
       if (!item) return;
-      hrApplyShiftChange(item.date, item.employeeId, item.toShiftId).then(function () {
+      const applyPromise = item.withEmployeeId
+        ? hrApplySwap(item.date, item.employeeId, item.withEmployeeId)
+        : hrApplyShiftChange(item.date, item.employeeId, item.toShiftId);
+      applyPromise.then(function () {
         return db.collection('swapRequests').doc(item.id).set({ status: 'approved', decidedAt: new Date().toISOString() }, { merge: true });
       }).then(hrLoadSwapRequests).then(hrRenderSwapRequests).then(function () {
         toast('Đã duyệt và cập nhật ca.', 'ok');
@@ -1373,6 +1387,10 @@ function hrBindSwapPage() {
     }).join('');
     document.getElementById('hrSwapFrom').innerHTML = '<option value="">(chưa có ca)</option>' + shiftOptions;
     document.getElementById('hrSwapTo').innerHTML = shiftOptions;
+    document.getElementById('hrSwapWith').innerHTML = '<option value="">(chọn nhân viên đổi cùng)</option>' +
+      HR_EMPLOYEES.filter(function (emp2) { return emp2.status !== 'inactive'; }).map(function (emp2) {
+        return '<option value="' + esc(emp2.id) + '">' + esc(emp2.name) + '</option>';
+      }).join('');
     hrFillCurrentShift();
   });
   hrLoadSwapRequests().then(hrRenderSwapRequests);
@@ -1383,13 +1401,18 @@ function hrBindSwapPage() {
     if (!date || !empId) return;
     db.collection('schedules').doc(date).get().then(function (snap) {
       const assign = (snap.exists && snap.data().assign) || {};
-      const current = assign[empId] || '';
       const fromSelect = document.getElementById('hrSwapFrom');
-      if (fromSelect) fromSelect.value = current;
+      if (fromSelect) fromSelect.value = assign[empId] || '';
+      const withId = document.getElementById('hrSwapWith') ? document.getElementById('hrSwapWith').value : '';
+      if (withId) {
+        const toSelect = document.getElementById('hrSwapTo');
+        if (toSelect) toSelect.value = assign[withId] || '';
+      }
     }).catch(function () {});
   }
   document.getElementById('hrSwapDate').addEventListener('change', hrFillCurrentShift);
   empSelect.addEventListener('change', hrFillCurrentShift);
+  document.getElementById('hrSwapWith').addEventListener('change', hrFillCurrentShift);
 
   document.getElementById('hrSwapRun').addEventListener('click', function () {
     const date = document.getElementById('hrSwapDate').value;
@@ -1398,11 +1421,15 @@ function hrBindSwapPage() {
     const fromShift = document.getElementById('hrSwapFrom').value;
     const toShift = document.getElementById('hrSwapTo').value;
     const note = String(document.getElementById('hrSwapNote').value || '').trim();
-    if (!date || !empId || !toShift) { toast('Chọn đủ ngày, nhân viên và ca muốn đổi sang.', 'warn'); return; }
-    if (fromShift === toShift) { toast('Ca hiện tại và ca muốn đổi giống nhau.', 'warn'); return; }
+    const withId = document.getElementById('hrSwapWith').value;
+    const withEmp = HR_EMPLOYEES.filter(function (x) { return x.id === withId; })[0];
+    if (!date || !empId || !withId) { toast('Chọn đủ ngày và 2 nhân viên đổi ca cho nhau.', 'warn'); return; }
+    if (empId === withId) { toast('Chọn 2 nhân viên khác nhau.', 'warn'); return; }
+    const toShiftReal = document.getElementById('hrSwapTo').value;
+    if (fromShift === toShiftReal) { toast('Hai người đang cùng ca - không cần đổi.', 'warn'); return; }
     if (canManageSchedule()) {
-      hrApplyShiftChange(date, empId, toShift).then(function () {
-        document.getElementById('hrSwapInfo').textContent = 'Đã đổi ca ' + date + ' cho ' + (emp ? emp.name : '') + '.';
+      hrApplySwap(date, empId, withId).then(function () {
+        document.getElementById('hrSwapInfo').textContent = 'Đã đổi ca ' + date + ': ' + (emp ? emp.name : '') + ' ↔ ' + (withEmp ? withEmp.name : '') + '.';
         toast('Đã đổi ca thành công.', 'ok');
         return hrLoadSchedule(date.slice(0, 7));
       }).catch(function (err) { toast(err.message, 'error'); });
@@ -1414,8 +1441,10 @@ function hrBindSwapPage() {
       employeeName: emp ? emp.name : '',
       fromShiftId: fromShift,
       fromShiftName: hrShiftLabel(fromShift) || '(trống)',
-      toShiftId: toShift,
-      toShiftName: hrShiftLabel(toShift),
+      withEmployeeId: withId,
+      withEmployeeName: withEmp ? withEmp.name : '',
+      toShiftId: toShiftReal,
+      toShiftName: hrShiftLabel(toShiftReal) || '(trống)',
       note: note,
       status: 'pending',
       requesterEmail: (state.session || {}).email || '',
