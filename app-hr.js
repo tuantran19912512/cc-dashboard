@@ -751,7 +751,7 @@ function openShiftRulesDialog() {
 let HR_SCHEDULE_DRAFT = {};
 let HR_SCHEDULE_SAVED = {};
 let HR_SCHEDULE_CHANGED = {};
-let SCHED_STATS_OPEN = (function () { try { return localStorage.getItem('ccSchedStatsOpen') === '1'; } catch (e) { return false; } })();
+let SCHED_STATS_OPEN = (function () { try { const saved = JSON.parse(localStorage.getItem('ccSchedStatsOpen') || 'null'); return saved && typeof saved === 'object' ? { day: !!saved.day, emp: !!saved.emp } : { day: false, emp: false }; } catch (e) { return { day: false, emp: false }; } })();
 
 function hrSchedulePageHtml() {
   return '<div class="panel">' +
@@ -931,35 +931,45 @@ function hrRenderScheduleGrid() {
   }
   const statsEl = document.getElementById('hrSchedStats');
   if (statsEl) {
-    function shiftById(id) { return HR_SHIFTS.filter(function (shift) { return shift.id === id; })[0]; }
-    const shiftFactorOf = shiftWorkFactor;
     const byEmployee = {};
     const byDay = {};
-    hrPeriodDates(HR_SCHEDULE_MONTH).forEach(function (date) {
-      byDay[date] = { workers: 0, assigned: 0, counts: {} };
+    const datesForStats = hrPeriodDates(HR_SCHEDULE_MONTH);
+    datesForStats.forEach(function (date) {
+      byDay[date] = { counts: {} };
       employees.forEach(function (emp) {
         const shiftId = (HR_SCHEDULE_DRAFT[date] || {})[emp.id];
         if (!shiftId) return;
-        const shift = shiftById(shiftId);
-        byDay[date].assigned++;
+        const shift = HR_SHIFTS.filter(function (x) { return x.id === shiftId; })[0];
         byDay[date].counts[shiftId] = (byDay[date].counts[shiftId] || 0) + 1;
-        const workFactor = shiftFactorOf(shift);
-        byDay[date].work = (byDay[date].work || 0) + workFactor;
         if (!byEmployee[emp.id]) byEmployee[emp.id] = { name: emp.name, counts: {}, work: 0 };
         byEmployee[emp.id].counts[shiftId] = (byEmployee[emp.id].counts[shiftId] || 0) + 1;
-        byEmployee[emp.id].work += workFactor;
+        byEmployee[emp.id].work += shiftWorkFactor(shift);
       });
     });
+    const usedShifts = HR_SHIFTS.filter(function (shift) {
+      return datesForStats.some(function (date) { return (byDay[date].counts[shift.id] || 0) > 0; }) ||
+        employees.some(function (emp) { return ((byEmployee[emp.id] || {}).counts || {})[shift.id]; });
+    });
     const dowShort = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
-    const dayRows = hrPeriodDates(HR_SCHEDULE_MONTH).map(function (date) {
-      const info = byDay[date] || { workers: 0, counts: {} };
+    const dayHeader = datesForStats.map(function (date) {
       const d = new Date(date + 'T00:00:00');
-      const label = d.getDate() + '/' + (d.getMonth() + 1) + ' ' + dowShort[d.getDay()];
-      const parts = HR_SHIFTS.filter(function (shift) { return info.counts[shift.id]; }).map(function (shift) {
-        return esc(shift.short || shift.name) + ': ' + info.counts[shift.id];
-      }).join(' · ');
-      return '<tr><td class="nowrap">' + label + '</td><td>' + (parts || '—') + '</td><td style="text-align:right"><strong>' + (info.work || 0).toLocaleString('vi-VN') + '</strong></td></tr>';
+      return '<th style="min-width:34px;text-align:center">' + d.getDate() + '<br><span style="font-weight:400;font-size:9px">' + dowShort[d.getDay()] + '</span></th>';
     }).join('');
+    const dayMatrixRows = usedShifts.map(function (shift) {
+      return '<tr><td><span class="chip">' + esc(shift.short || shift.name) + '</span></td>' +
+        datesForStats.map(function (date) {
+          const value = byDay[date].counts[shift.id] || 0;
+          return '<td style="text-align:center' + (value ? ';font-weight:700' : ';color:#cbd5e1') + '">' + (value || '·') + '</td>';
+        }).join('') + '</tr>';
+    }).join('');
+    const dayWorkRow = '<tr><td><strong>Công</strong></td>' + datesForStats.map(function (date) {
+      let work = 0;
+      Object.keys(byDay[date].counts).forEach(function (shiftId) {
+        const shift = HR_SHIFTS.filter(function (x) { return x.id === shiftId; })[0];
+        work += byDay[date].counts[shiftId] * shiftWorkFactor(shift);
+      });
+      return '<td style="text-align:center"><strong>' + work.toLocaleString('vi-VN') + '</strong></td>';
+    }).join('') + '</tr>';
     const empRows = employees.map(function (emp) {
       const info = byEmployee[emp.id] || { counts: {}, work: 0 };
       const parts = HR_SHIFTS.filter(function (shift) { return info.counts[shift.id]; }).map(function (shift) {
@@ -967,18 +977,25 @@ function hrRenderScheduleGrid() {
       }).join(' · ');
       return '<tr><td><strong>' + esc(emp.name) + '</strong></td><td>' + (parts || '—') + '</td><td style="text-align:right"><strong>' + info.work.toLocaleString('vi-VN') + '</strong></td></tr>';
     }).join('');
+    function sectionHeader(key, title) {
+      const open = !!SCHED_STATS_OPEN[key];
+      return '<div style="display:flex;align-items:center;gap:8px;margin:10px 0 6px"><h4 style="margin:0">' + esc(title) + '</h4>' +
+        '<button type="button" class="btn btn-ghost btn-sm" data-hr-stats-key="' + key + '">' + (open ? '▾ Thu nhỏ' : '▸ Xem chi tiết') + '</button></div>';
+    }
     statsEl.innerHTML =
-      '<div style="display:flex;align-items:center;gap:8px;margin:2px 0 6px"><button type="button" class="btn btn-ghost btn-sm" id="hrStatsToggle">' + (SCHED_STATS_OPEN ? '▾ Ẩn thống kê' : '▸ Xem thống kê') + '</button></div>' +
-      (SCHED_STATS_OPEN ?
-      '<h4 style="margin:0 0 6px">Số ca theo ngày</h4>' +
-      '<div class="table-scroll"><table class="data-table compact-table"><thead><tr><th>Ngày</th><th>Chi tiết ca</th><th style="text-align:right">Công</th></tr></thead><tbody>' + dayRows + '</tbody></table></div>' +
-      '<h4 style="margin:14px 0 6px">Số ca theo nhân viên (trong kỳ)</h4>' +
-      '<div class="table-scroll"><table class="data-table compact-table"><thead><tr><th>Nhân viên</th><th>Ca</th><th style="text-align:right">Công</th></tr></thead><tbody>' + empRows + '</tbody></table></div>' : '');
-    const statsToggle = document.getElementById('hrStatsToggle');
-    if (statsToggle) statsToggle.addEventListener('click', function () {
-      SCHED_STATS_OPEN = !SCHED_STATS_OPEN;
-      try { localStorage.setItem('ccSchedStatsOpen', SCHED_STATS_OPEN ? '1' : '0'); } catch (e) {}
-      hrRenderScheduleGrid();
+      sectionHeader('day', 'Số ca theo ngày') +
+      (SCHED_STATS_OPEN.day ?
+        '<div class="table-scroll"><table class="data-table compact-table"><thead><tr><th>Ca</th>' + dayHeader + '</tr></thead><tbody>' + dayMatrixRows + dayWorkRow + '</tbody></table></div>' : '') +
+      sectionHeader('emp', 'Số ca theo nhân viên (trong kỳ)') +
+      (SCHED_STATS_OPEN.emp ?
+        '<div class="table-scroll"><table class="data-table compact-table"><thead><tr><th>Nhân viên</th><th>Ca</th><th style="text-align:right">Công</th></tr></thead><tbody>' + empRows + '</tbody></table></div>' : '');
+    statsEl.querySelectorAll('[data-hr-stats-key]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const key = btn.getAttribute('data-hr-stats-key');
+        SCHED_STATS_OPEN[key] = !SCHED_STATS_OPEN[key];
+        try { localStorage.setItem('ccSchedStatsOpen', JSON.stringify(SCHED_STATS_OPEN)); } catch (e) {}
+        hrRenderScheduleGrid();
+      });
     });
   }
   // Rê chuột: làm sáng hàng nhân viên và cột ngày để không đọc nhầm.
