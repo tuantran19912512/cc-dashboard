@@ -739,6 +739,7 @@ function hrSchedulePageHtml() {
     '<p class="small muted" style="margin:0 0 10px">Chọn ca cho từng nhân viên/ngày (thủ công) hoặc bấm Sắp tự động để chia đều nhân viên vào các ca cho các ngày làm việc. Cuối tuần và ngày lễ được để trống.</p>' +
     '<div class="table-scroll" id="hrSchedGrid"><p class="muted small">Đang tải...</p></div>' +
     '<div id="hrSchedSummary" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px"></div>' +
+    '<div id="hrSchedStats" style="margin-top:12px"></div>' +
   '</div>';
 }
 
@@ -898,6 +899,50 @@ function hrRenderScheduleGrid() {
       return '<span class="chip" style="border-color:' + item.color + '55;background:' + item.color + '22">' + esc(item.label) + ': <b>' + item.count + '</b>' +
         (item.work !== item.count ? ' (' + item.work.toLocaleString('vi-VN') + ' công)' : '') + '</span>';
     }).join(' ') + '<span class="chip chip-ok">Tổng công: ' + totalWork.toLocaleString('vi-VN') + '</span>';
+  }
+  const statsEl = document.getElementById('hrSchedStats');
+  if (statsEl) {
+    function shiftById(id) { return HR_SHIFTS.filter(function (shift) { return shift.id === id; })[0]; }
+    function shiftFactorOf(shift) {
+      if (!shift) return 0;
+      const name = normVi(shift.short || shift.name).replace(/\s+/g, '');
+      if (/^(off|p|b|cd|kl)$/.test(name) || name.indexOf('off') === 0) return 0;
+      return Number(shift.factor) || (/\/2/.test(String(shift.short || shift.name)) ? 0.5 : 1);
+    }
+    const byEmployee = {};
+    const byDay = {};
+    hrPeriodDates(HR_SCHEDULE_MONTH).forEach(function (date) {
+      byDay[date] = { workers: 0, assigned: 0 };
+      employees.forEach(function (emp) {
+        const shiftId = (HR_SCHEDULE_DRAFT[date] || {})[emp.id];
+        if (!shiftId) return;
+        const shift = shiftById(shiftId);
+        byDay[date].assigned++;
+        const workFactor = shiftFactorOf(shift);
+        if (workFactor > 0) byDay[date].workers++;
+        if (!byEmployee[emp.id]) byEmployee[emp.id] = { name: emp.name, counts: {}, work: 0 };
+        byEmployee[emp.id].counts[shiftId] = (byEmployee[emp.id].counts[shiftId] || 0) + 1;
+        byEmployee[emp.id].work += workFactor;
+      });
+    });
+    const dayChips = hrPeriodDates(HR_SCHEDULE_MONTH).map(function (date) {
+      const info = byDay[date] || { workers: 0 };
+      const d = new Date(date + 'T00:00:00');
+      const label = d.getDate() + '/' + (d.getMonth() + 1);
+      return '<span class="chip" title="' + esc(date) + '">' + label + ': <b>' + info.workers + '</b></span>';
+    }).join(' ');
+    const empRows = employees.map(function (emp) {
+      const info = byEmployee[emp.id] || { counts: {}, work: 0 };
+      const parts = HR_SHIFTS.filter(function (shift) { return info.counts[shift.id]; }).map(function (shift) {
+        return esc(shift.short || shift.name) + ': ' + info.counts[shift.id];
+      }).join(' · ');
+      return '<tr><td><strong>' + esc(emp.name) + '</strong></td><td>' + (parts || '—') + '</td><td style="text-align:right"><strong>' + info.work.toLocaleString('vi-VN') + '</strong></td></tr>';
+    }).join('');
+    statsEl.innerHTML =
+      '<h4 style="margin:0 0 6px">Số người đi làm theo ngày</h4>' +
+      '<div style="display:flex;gap:4px;flex-wrap:wrap">' + dayChips + '</div>' +
+      '<h4 style="margin:14px 0 6px">Số ca theo nhân viên (trong kỳ)</h4>' +
+      '<div class="table-scroll"><table class="data-table compact-table"><thead><tr><th>Nhân viên</th><th>Ca</th><th style="text-align:right">Công</th></tr></thead><tbody>' + empRows + '</tbody></table></div>';
   }
   grid.querySelectorAll('.sched-cell').forEach(function (select) {
     select.addEventListener('change', function () {
