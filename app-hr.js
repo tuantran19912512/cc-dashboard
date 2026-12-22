@@ -1081,7 +1081,7 @@ function hrAutoSchedule() {
     d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
     return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
   };
-  });  const offCount = {};
+  const offCount = {};
 
   // Mỗi nhân viên nghỉ đúng 1 ngày trong cụm cuối tuần (T6, T7, CN), xoay vòng ngày nghỉ.
   const weekendGroups = {};
