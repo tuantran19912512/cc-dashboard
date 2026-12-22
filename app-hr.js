@@ -18,7 +18,13 @@ let HR_USERS = [];
 let HR_LEAVES = [];
 let HR_SCHEDULE_MONTH = new Date().toISOString().slice(0, 7);
 
-function hrPageHtml(page) {
+// Hệ số công của ca: ca thường = 1, ca nửa = 0,5; OFF/P/B/CĐ vẫn tính công; chỉ Không lương mới 0.
+function shiftWorkFactor(shift) {
+  if (!shift) return 0;
+  const name = normVi(shift.short || shift.name).replace(/\s+/g, '');
+  if (name.indexOf('kl') === 0 || name.indexOf('khongluong') >= 0 || name.indexOf('unpaid') >= 0) return 0;
+  return Number(shift.factor) || (/\/2/.test(String(shift.short || shift.name)) ? 0.5 : 1);
+}function hrPageHtml(page) {
   const info = HR_PAGE_TITLES[page] || ['Team kỹ thuật online', ''];
   const head = '<div class="page-head">' +
     '<div><span class="eyebrow">Quản lý</span>' +
@@ -891,7 +897,7 @@ function hrRenderScheduleGrid() {
     });
     const items = HR_SHIFTS.filter(function (shift) { return counts[shift.id]; }).map(function (shift) {
       const shortName = String(shift.short || shift.name || '');
-      const factor = Number(shift.factor) || (/\/2/.test(shortName) ? 0.5 : 1);
+      const factor = shiftWorkFactor(shift);
       const count = counts[shift.id];
       return { label: shortName, count: count, work: count * factor, color: shift.color || '#2563eb' };
     });
@@ -904,12 +910,7 @@ function hrRenderScheduleGrid() {
   const statsEl = document.getElementById('hrSchedStats');
   if (statsEl) {
     function shiftById(id) { return HR_SHIFTS.filter(function (shift) { return shift.id === id; })[0]; }
-    function shiftFactorOf(shift) {
-      if (!shift) return 0;
-      const name = normVi(shift.short || shift.name).replace(/\s+/g, '');
-      if (/^(off|p|b|cd|kl)$/.test(name) || name.indexOf('off') === 0) return 0;
-      return Number(shift.factor) || (/\/2/.test(String(shift.short || shift.name)) ? 0.5 : 1);
-    }
+    const shiftFactorOf = shiftWorkFactor;
     const byEmployee = {};
     const byDay = {};
     hrPeriodDates(HR_SCHEDULE_MONTH).forEach(function (date) {
@@ -921,7 +922,7 @@ function hrRenderScheduleGrid() {
         byDay[date].assigned++;
         byDay[date].counts[shiftId] = (byDay[date].counts[shiftId] || 0) + 1;
         const workFactor = shiftFactorOf(shift);
-        if (workFactor > 0) byDay[date].workers++;
+        byDay[date].work = (byDay[date].work || 0) + workFactor;
         if (!byEmployee[emp.id]) byEmployee[emp.id] = { name: emp.name, counts: {}, work: 0 };
         byEmployee[emp.id].counts[shiftId] = (byEmployee[emp.id].counts[shiftId] || 0) + 1;
         byEmployee[emp.id].work += workFactor;
@@ -935,7 +936,7 @@ function hrRenderScheduleGrid() {
       const parts = HR_SHIFTS.filter(function (shift) { return info.counts[shift.id]; }).map(function (shift) {
         return esc(shift.short || shift.name) + ': ' + info.counts[shift.id];
       }).join(' · ');
-      return '<tr><td class="nowrap">' + label + '</td><td>' + (parts || '—') + '</td><td style="text-align:right"><strong>' + info.workers + '</strong></td></tr>';
+      return '<tr><td class="nowrap">' + label + '</td><td>' + (parts || '—') + '</td><td style="text-align:right"><strong>' + (info.work || 0).toLocaleString('vi-VN') + '</strong></td></tr>';
     }).join('');
     const empRows = employees.map(function (emp) {
       const info = byEmployee[emp.id] || { counts: {}, work: 0 };
@@ -948,7 +949,7 @@ function hrRenderScheduleGrid() {
       '<div style="display:flex;align-items:center;gap:8px;margin:2px 0 6px"><button type="button" class="btn btn-ghost btn-sm" id="hrStatsToggle">' + (SCHED_STATS_OPEN ? '▾ Ẩn thống kê' : '▸ Xem thống kê') + '</button></div>' +
       (SCHED_STATS_OPEN ?
       '<h4 style="margin:0 0 6px">Số ca theo ngày</h4>' +
-      '<div class="table-scroll"><table class="data-table compact-table"><thead><tr><th>Ngày</th><th>Chi tiết ca</th><th style="text-align:right">Đi làm</th></tr></thead><tbody>' + dayRows + '</tbody></table></div>' +
+      '<div class="table-scroll"><table class="data-table compact-table"><thead><tr><th>Ngày</th><th>Chi tiết ca</th><th style="text-align:right">Công</th></tr></thead><tbody>' + dayRows + '</tbody></table></div>' +
       '<h4 style="margin:14px 0 6px">Số ca theo nhân viên (trong kỳ)</h4>' +
       '<div class="table-scroll"><table class="data-table compact-table"><thead><tr><th>Nhân viên</th><th>Ca</th><th style="text-align:right">Công</th></tr></thead><tbody>' + empRows + '</tbody></table></div>' : '');
     const statsToggle = document.getElementById('hrStatsToggle');
