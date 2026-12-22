@@ -585,6 +585,11 @@ function hrRenderScheduleGrid() {
   });
   html += '</tbody></table>';
   grid.innerHTML = html;
+  const periodChip = document.getElementById('hrSchedPeriod');
+  if (periodChip) {
+    const period = hrPeriodDates(HR_SCHEDULE_MONTH);
+    periodChip.textContent = 'Kỳ công: ' + period[0].split('-').reverse().join('/') + ' - ' + period[period.length - 1].split('-').reverse().join('/');
+  }
   grid.querySelectorAll('.sched-cell').forEach(function (select) {
     select.addEventListener('change', function () {
       const date = select.getAttribute('data-date');
