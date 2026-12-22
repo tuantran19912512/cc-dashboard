@@ -53,7 +53,10 @@ function hrPageBind(page) {
   else if (page === 'hr-leave') { hrBindLeavePage(); }
 }
 
-function hrIsAdmin() {
+// Quyền quản lý lịch: quản trị hoặc quản lý. Nhân viên chỉ xem + gửi yêu cầu.
+function canManageSchedule() {
+  return !!(state.session && (state.session.role === 'admin' || state.session.role === 'manager'));
+}function hrIsAdmin() {
   return !!(state.session && state.session.role === 'admin');
 }
 
@@ -755,12 +758,12 @@ function hrSchedulePageHtml() {
     '<div class="panel-head"><h3>Lịch làm việc tháng</h3><span class="chip" id="hrSchedPeriod"></span>' +
       '<div style="display:flex;gap:8px;align-items:center;margin-left:auto;flex-wrap:wrap">' +
         '<input type="month" id="hrSchedMonth" value="' + esc(HR_SCHEDULE_MONTH) + '">' +
-        '<button type="button" class="btn btn-primary" id="hrSchedAuto">⚡ Sắp tự động</button>' +
+        (canManageSchedule() ? '<button type="button" class="btn btn-primary" id="hrSchedAuto">⚡ Sắp tự động</button>' +
         '<button type="button" class="btn btn-secondary" id="hrSchedRules">🚫 Ràng buộc ca</button>' +
         '<button type="button" class="btn btn-secondary" id="hrSchedSettings">⚙ Quy tắc</button>' +
         '<button type="button" class="btn btn-secondary" id="hrSchedView">🔍 Xem toàn bảng</button>' +
         '<button type="button" class="btn btn-secondary" id="hrSchedClear">Xóa lịch tháng</button>' +
-        '<button type="button" class="btn btn-primary" id="hrSchedSave">💾 Lưu lịch</button>' +
+        '<button type="button" class="btn btn-primary" id="hrSchedSave">💾 Lưu lịch</button>' : '') +
       '</div></div>' +
     '<p class="small muted" style="margin:0 0 10px">Chọn ca cho từng nhân viên/ngày (thủ công) hoặc bấm Sắp tự động để chia đều nhân viên vào các ca cho các ngày làm việc. Cuối tuần và ngày lễ được để trống.</p>' +
     '<div class="table-scroll" id="hrSchedGrid"><p class="muted small">Đang tải...</p></div>' +
@@ -885,7 +888,7 @@ function hrRenderScheduleGrid() {
         const shiftColor = currentShift && currentShift.color ? currentShift.color : '';
         const tint = shiftColor ? shiftColor + '40' : '';
         const leftBar = shiftColor ? 'border-left:4px solid ' + shiftColor + ';font-weight:600;' : '';
-        html += '<td' + (holiday ? ' style="background:#fff1f2"' : '') + '><select class="sched-cell" data-date="' + date + '" data-emp="' + emp.id + '" style="width:100%;min-width:48px;padding:3px;border-radius:6px;border:1px solid #d7dfeb;' + leftBar + 'background:' + tint + '">' +
+        html += '<td' + (holiday ? ' style="background:#fff1f2"' : '') + '><select class="sched-cell" data-date="' + date + '" data-emp="' + emp.id + '"' + (canManageSchedule() ? '' : ' disabled') + ' style="width:100%;min-width:48px;padding:3px;border-radius:6px;border:1px solid #d7dfeb;' + leftBar + 'background:' + tint + '">' +
           '<option value=""></option>' +
           HR_SHIFTS.map(function (shift) {
             return '<option value="' + esc(shift.id) + '"' + (value === shift.id ? ' selected' : '') + '>' + esc(shift.short || shift.name) + '</option>';
@@ -1171,6 +1174,7 @@ function hrAutoSchedule() {
 // =====================================================================
 // Đổi ca
 // =====================================================================
+let HR_SWAP_REQUESTS = [];
 function hrSwapPageHtml() {
   const today = new Date().toISOString().slice(0, 10);
   return '<div class="panel">' +
@@ -1179,10 +1183,71 @@ function hrSwapPageHtml() {
       '<div><label class="small" for="hrSwapDate">Ngày</label><input id="hrSwapDate" type="date" value="' + today + '" style="width:100%"></div>' +
       '<div><label class="small" for="hrSwapA">Nhân viên A</label><select id="hrSwapA" class="select" style="width:100%"></select></div>' +
       '<div><label class="small" for="hrSwapB">Nhân viên B</label><select id="hrSwapB" class="select" style="width:100%"></select></div>' +
-      '<div style="display:flex;align-items:flex-end;gap:6px"><button type="button" class="btn btn-primary" id="hrSwapRun">🔁 Đổi ca</button></div>' +
+      '<div style="display:flex;align-items:flex-end;gap:6px"><button type="button" class="btn btn-primary" id="hrSwapRun">' + (canManageSchedule() ? '🔁 Đổi ca' : '📨 Gửi yêu cầu đổi ca') + '</button></div>' +
     '</div>' +
     '<div id="hrSwapInfo" class="small muted"></div>' +
+    '<h4 style="margin:14px 0 6px">Yêu cầu đổi ca</h4>' +
+    '<div class="table-scroll"><table class="data-table"><thead><tr><th>Ngày</th><th>Nhân viên A</th><th>Nhân viên B</th><th>Trạng thái</th><th></th></tr></thead><tbody id="hrSwapBody"><tr><td colspan="5">Đang tải...</td></tr></tbody></table></div>' +
   '</div>';
+}
+function hrApplySwap(date, a, b) {
+  const ref = db.collection('schedules').doc(date);
+  return ref.get().then(function (snap) {
+    const assign = (snap.exists && snap.data().assign) || {};
+    const shiftA = assign[a] || '';
+    const shiftB = assign[b] || '';
+    assign[a] = shiftB;
+    assign[b] = shiftA;
+    return ref.set({ date: date, assign: assign, updatedAt: new Date().toISOString() }, { merge: true });
+  });
+}
+function hrLoadSwapRequests() {
+  return db.collection('swapRequests').get().then(function (snap) {
+    HR_SWAP_REQUESTS = [];
+    snap.forEach(function (docItem) { HR_SWAP_REQUESTS.push(Object.assign({ id: docItem.id }, docItem.data())); });
+    HR_SWAP_REQUESTS.sort(function (a, b) { return String(b.createdAt || '').localeCompare(String(a.createdAt || '')); });
+    return HR_SWAP_REQUESTS;
+  }).catch(function () { HR_SWAP_REQUESTS = []; return HR_SWAP_REQUESTS; });
+}
+function hrRenderSwapRequests() {
+  const body = document.getElementById('hrSwapBody');
+  if (!body) return;
+  const canManage = canManageSchedule();
+  body.innerHTML = HR_SWAP_REQUESTS.map(function (item) {
+    return '<tr><td class="nowrap">' + esc(item.date || '') + '</td><td>' + esc(item.aName || '') + '</td><td>' + esc(item.bName || '') + '</td>' +
+      '<td>' + (item.status === 'approved' ? '<span class="chip chip-ok">Đã duyệt</span>' : item.status === 'rejected' ? '<span class="chip chip-danger">Từ chối</span>' : '<span class="chip chip-warn">Chờ duyệt</span>') + '</td>' +
+      '<td class="nowrap">' +
+        (canManage && item.status === 'pending'
+          ? '<button type="button" class="btn btn-ghost btn-sm" data-swap-ok="' + esc(item.id) + '">Duyệt</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" data-swap-no="' + esc(item.id) + '">Từ chối</button>'
+          : '') +
+        (canManage ? '<button type="button" class="btn btn-ghost btn-sm" data-swap-del="' + esc(item.id) + '">Xóa</button>' : '') +
+      '</td></tr>';
+  }).join('') || '<tr><td colspan="5" class="muted">Chưa có yêu cầu nào.</td></tr>';
+  body.querySelectorAll('[data-swap-ok]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const item = HR_SWAP_REQUESTS.filter(function (x) { return x.id === btn.getAttribute('data-swap-ok'); })[0];
+      if (!item) return;
+      hrApplySwap(item.date, item.aId, item.bId).then(function () {
+        return db.collection('swapRequests').doc(item.id).set({ status: 'approved', decidedAt: new Date().toISOString() }, { merge: true });
+      }).then(hrLoadSwapRequests).then(hrRenderSwapRequests).then(function () {
+        toast('Đã duyệt và đổi ca.', 'ok');
+        return hrLoadSchedule(HR_SCHEDULE_MONTH);
+      }).catch(function (err) { toast(err.message, 'error'); });
+    });
+  });
+  body.querySelectorAll('[data-swap-no]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      db.collection('swapRequests').doc(btn.getAttribute('data-swap-no')).set({ status: 'rejected', decidedAt: new Date().toISOString() }, { merge: true })
+        .then(hrLoadSwapRequests).then(hrRenderSwapRequests).catch(function (err) { toast(err.message, 'error'); });
+    });
+  });
+  body.querySelectorAll('[data-swap-del]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      if (!confirm('Xóa yêu cầu này?')) return;
+      db.collection('swapRequests').doc(btn.getAttribute('data-swap-del')).delete().then(hrLoadSwapRequests).then(hrRenderSwapRequests).catch(function (err) { toast(err.message, 'error'); });
+    });
+  });
 }
 function hrBindSwapPage() {
   const selectA = document.getElementById('hrSwapA');
@@ -1194,28 +1259,26 @@ function hrBindSwapPage() {
     document.getElementById('hrSwapA').innerHTML = options;
     document.getElementById('hrSwapB').innerHTML = options;
   });
+  hrLoadSwapRequests().then(hrRenderSwapRequests);
   document.getElementById('hrSwapRun').addEventListener('click', function () {
     const date = document.getElementById('hrSwapDate').value;
     const a = document.getElementById('hrSwapA').value;
     const b = document.getElementById('hrSwapB').value;
     if (!date || !a || !b) { toast('Chọn đủ ngày và 2 nhân viên.', 'warn'); return; }
     if (a === b) { toast('Chọn 2 nhân viên khác nhau.', 'warn'); return; }
-    const ref = db.collection('schedules').doc(date);
-    ref.get().then(function (snap) {
-      const assign = (snap.exists && snap.data().assign) || {};
-      const shiftA = assign[a] || '';
-      const shiftB = assign[b] || '';
-      if (!shiftA && !shiftB) { toast('Cả 2 không có ca trong ngày này.', 'warn'); return; }
-      assign[a] = shiftB;
-      assign[b] = shiftA;
-      return ref.set({ date: date, assign: assign, updatedAt: new Date().toISOString() }, { merge: true }).then(function () {
+    const nameOf = function (id) { const emp = HR_EMPLOYEES.filter(function (x) { return x.id === id; })[0]; return emp ? emp.name : id; };
+    if (canManageSchedule()) {
+      hrApplySwap(date, a, b).then(function () {
         document.getElementById('hrSwapInfo').textContent = 'Đã đổi ca ngày ' + date + '.';
         toast('Đã đổi ca thành công.', 'ok');
-      });
-    }).catch(function (err) { toast(err.message, 'error'); });
+      }).catch(function (err) { toast(err.message, 'error'); });
+      return;
+    }
+    db.collection('swapRequests').add({ date: date, aId: a, aName: nameOf(a), bId: b, bName: nameOf(b), status: 'pending', requesterEmail: (state.session || {}).email || '', createdAt: new Date().toISOString() })
+      .then(function () { toast('Đã gửi yêu cầu đổi ca - chờ quản lý duyệt.', 'ok'); return hrLoadSwapRequests(); })
+      .then(hrRenderSwapRequests).catch(function (err) { toast(err.message, 'error'); });
   });
 }
-
 // =====================================================================
 // Xin nghỉ phép
 // =====================================================================
@@ -1260,9 +1323,9 @@ function hrRenderLeaves() {
       '<td>' + esc(leave.reason || '') + '</td>' +
       '<td>' + (leave.status === 'approved' ? '<span class="chip chip-ok">Đã duyệt</span>' : leave.status === 'rejected' ? '<span class="chip chip-danger">Từ chối</span>' : '<span class="chip chip-warn">Chờ duyệt</span>') + '</td>' +
       '<td class="nowrap">' +
-        (leave.status === 'pending' ? '<button type="button" class="btn btn-ghost btn-sm" data-hr-leave-ok="' + esc(leave.id) + '">Duyệt</button>' +
+        (canManageSchedule() && leave.status === 'pending' ? '<button type="button" class="btn btn-ghost btn-sm" data-hr-leave-ok="' + esc(leave.id) + '">Duyệt</button>' +
         '<button type="button" class="btn btn-ghost btn-sm" data-hr-leave-no="' + esc(leave.id) + '">Từ chối</button>' : '') +
-        '<button type="button" class="btn btn-ghost btn-sm" data-hr-leave-del="' + esc(leave.id) + '">Xóa</button></td></tr>';
+        (canManageSchedule() ? '<button type="button" class="btn btn-ghost btn-sm" data-hr-leave-del="' + esc(leave.id) + '">Xóa</button>' : '') + '</td></tr>';
   }).join('') || '<tr><td colspan="7" class="muted">Chưa có đơn nghỉ phép nào.</td></tr>';
   const setStatus = function (id, status) {
     db.collection('leaves').doc(id).set({ status: status, decidedAt: new Date().toISOString() }, { merge: true }).then(function () { return hrLoadLeaves(); }).then(hrRenderLeaves).catch(function (err) { toast(err.message, 'error'); });
