@@ -269,9 +269,10 @@ function hrShiftsPageHtml() {
       '<div><label class="small" for="hrShiftStart">Bắt đầu</label><input id="hrShiftStart" type="time" value="08:00" style="width:100%"></div>' +
       '<div><label class="small" for="hrShiftEnd">Kết thúc</label><input id="hrShiftEnd" type="time" value="17:00" style="width:100%"></div>' +
       '<div><label class="small" for="hrShiftColor">Màu</label><input id="hrShiftColor" type="color" value="#2563eb" style="width:100%;height:38px"></div>' +
+      '<div><label class="small" for="hrShiftCapacity">Tối đa/ngày</label><input id="hrShiftCapacity" type="number" min="0" placeholder="0 = không giới hạn" style="width:100%"></div>' +
       '<div style="display:flex;align-items:flex-end;gap:6px"><button type="button" class="btn btn-primary" id="hrShiftSave">Lưu</button><button type="button" class="btn btn-secondary" id="hrShiftReset">Mới</button></div>' +
     '</div>' +
-    '<div class="table-scroll"><table class="data-table"><thead><tr><th>Viết tắt</th><th>Tên ca</th><th>Giờ</th><th>Màu</th><th></th></tr></thead><tbody id="hrShiftBody"><tr><td colspan="5">Đang tải...</td></tr></tbody></table></div>' +
+    '<div class="table-scroll"><table class="data-table"><thead><tr><th>Viết tắt</th><th>Tên ca</th><th>Giờ</th><th>Màu</th><th>Tối đa/ngày</th><th></th></tr></thead><tbody id="hrShiftBody"><tr><td colspan="5">Đang tải...</td></tr></tbody></table></div>' +
   '</div>';
 }
 function hrRenderShifts() {
@@ -284,6 +285,7 @@ function hrRenderShifts() {
       '<td><strong>' + esc(shift.name || '') + '</strong></td>' +
       '<td>' + esc(shift.start || '') + ' - ' + esc(shift.end || '') + '</td>' +
       '<td><span style="display:inline-block;width:18px;height:18px;border-radius:5px;background:' + esc(shift.color || '#2563eb') + '"></span> ' + esc(shift.color || '') + '</td>' +
+      '<td>' + (shift.capacity ? esc(String(shift.capacity)) : '∞') + '</td>' +
       '<td class="nowrap"><button type="button" class="btn btn-ghost btn-sm" data-hr-shift-edit="' + esc(shift.id) + '">Sửa</button>' +
       '<button type="button" class="btn btn-ghost btn-sm" data-hr-shift-del="' + esc(shift.id) + '">Xóa</button></td></tr>';
   }).join('') || '<tr><td colspan="4" class="muted">Chưa có ca nào.</td></tr>';
@@ -296,6 +298,7 @@ function hrRenderShifts() {
       document.getElementById('hrShiftStart').value = shift.start || '';
       document.getElementById('hrShiftEnd').value = shift.end || '';
       document.getElementById('hrShiftColor').value = shift.color || '#2563eb';
+      document.getElementById('hrShiftCapacity').value = shift.capacity || '';
       document.getElementById('hrShiftSave').setAttribute('data-editing', shift.id);
     });
   });
@@ -319,6 +322,7 @@ function hrBindShiftsPage() {
       start: document.getElementById('hrShiftStart').value || '',
       end: document.getElementById('hrShiftEnd').value || '',
       color: document.getElementById('hrShiftColor').value || '#2563eb',
+      capacity: Number(document.getElementById('hrShiftCapacity').value || 0),
       updatedAt: new Date().toISOString()
     };
     const editingId = saveBtn.getAttribute('data-editing');
@@ -835,6 +839,8 @@ function hrAutoSchedule() {
       let best = null;
       workShifts.forEach(function (shift) {
         if (forbidden.indexOf(shift.id) >= 0) return;
+        const capacity = Number(shift.capacity) || 0;
+        if (capacity && (dayCount[shift.id] || 0) >= capacity) return;
         const own = empShiftCount[emp.id][shift.id] || 0;
         const cover = dayCount[shift.id] || 0;
         const score = own * 100 + cover;
