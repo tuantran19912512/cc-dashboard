@@ -630,6 +630,7 @@ function openScheduleSettingsDialog() {
     '<p class="small muted" style="margin:0">Các quy tắc áp dụng khi bấm ⚡ Sắp tự động.</p>' +
     '<div><label class="small"><strong>Ca được dùng để sắp tự động</strong> (chỉ áp dụng ca làm việc thật)</label><div id="ssShifts" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:4px"></div></div>' +
     '<div><label class="small"><strong>Số người mỗi ca mỗi ngày</strong> (0 = không giới hạn - ai dư ra sẽ OFF)</label><div id="ssCounts" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:4px"></div></div>' +
+    '<div><label class="small"><strong>Số ca tối đa mỗi người mỗi tuần</strong> (0 = không giới hạn)</label><div id="ssWeekly" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:4px"></div></div>' +
     '<div><label class="small"><strong>Số người làm mỗi ngày trong tuần</strong> (để trống = không giới hạn)</label><div id="ssWeekday" style="display:grid;grid-template-columns:repeat(7,minmax(60px,1fr));gap:6px;margin-top:4px"></div></div>' +
     '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px">' +
       '<div><label class="small" for="ssSunday">Số người trực Chủ nhật</label><input id="ssSunday" type="number" min="1" style="width:100%"></div>' +
@@ -656,6 +657,11 @@ function openScheduleSettingsDialog() {
       return '<div><div class="small" style="text-align:center;font-weight:700">' + pair[1] + '</div>' +
         '<input type="number" min="0" class="ss-weekday" data-dow="' + pair[0] + '" value="' + esc(String(weekdayCfg[pair[0]] || '')) + '" placeholder="-" style="width:100%"></div>';
     }).join('');
+    const weeklyMax = HR_SCHEDULE_SETTINGS.weeklyShiftMax || {};
+    document.getElementById('ssWeekly').innerHTML = HR_SHIFTS.map(function (shift) {
+      return '<div style="display:flex;gap:6px;align-items:center"><span class="chip" style="min-width:52px;justify-content:center">' + esc(shift.short || shift.name) + '</span>' +
+        '<input type="number" min="0" class="ss-weekly" data-shift="' + esc(shift.id) + '" value="' + esc(String(weeklyMax[shift.id] || '')) + '" placeholder="0" style="width:80px"></div>';
+    }).join('');
     document.getElementById('ssSunday').value = HR_SCHEDULE_SETTINGS.sundayWorkers || 2;
     document.getElementById('ssManager').checked = HR_SCHEDULE_SETTINGS.managerRule !== false;
   });
@@ -671,12 +677,18 @@ function openScheduleSettingsDialog() {
       const value = Number(input.value || 0);
       if (value > 0) weekdayWorkers[input.getAttribute('data-dow')] = value;
     });
+    const weeklyShiftMax = {};
+    ui.box.querySelectorAll('.ss-weekly').forEach(function (input) {
+      const value = Number(input.value || 0);
+      if (value > 0) weeklyShiftMax[input.getAttribute('data-shift')] = value;
+    });
     const next = {
       autoShiftIds: ids,
       sundayWorkers: Math.max(1, Number(document.getElementById('ssSunday').value) || 2),
       managerRule: document.getElementById('ssManager').checked,
       dailyCounts: dailyCounts,
-      weekdayWorkers: weekdayWorkers
+      weekdayWorkers: weekdayWorkers,
+      weeklyShiftMax: weeklyShiftMax
     };
     db.collection('config').doc('scheduleSettings').set(next, { merge: true }).then(function () {
       HR_SCHEDULE_SETTINGS = Object.assign({}, HR_SCHEDULE_SETTINGS, next);
@@ -1152,6 +1164,8 @@ function hrAutoSchedule() {
   });
 
   // Đếm số ca mỗi người đã làm từng loại để chia đều, xoay vòng.
+  const weeklyShiftMax = HR_SCHEDULE_SETTINGS.weeklyShiftMax || {};
+  const empWeekShift = {};
   const empShiftCount = {};
   employees.forEach(function (emp) {
     empShiftCount[emp.id] = {};
@@ -1159,6 +1173,7 @@ function hrAutoSchedule() {
   });
   dates.forEach(function (date, dayIndex) {
     if (!HR_SCHEDULE_DRAFT[date]) HR_SCHEDULE_DRAFT[date] = {};
+    const prevAssign = dayIndex > 0 ? (HR_SCHEDULE_DRAFT[dates[dayIndex - 1]] || {}) : {};
     const dayCount = {};
     workShifts.forEach(function (shift) { dayCount[shift.id] = 0; });
     const dowOfDay = new Date(date + 'T00:00:00').getDay();
@@ -1175,7 +1190,9 @@ function hrAutoSchedule() {
         let pick = null;
         shiftPool.forEach(function (shift) {
           if (forbidden.indexOf(shift.id) >= 0) return;
-          const capacity = Number((HR_SCHEDULE_SETTINGS.dailyCounts || {})[shift.id] || 0) || (Number(shift.capacity) || 0);
+          const weeklyLimit = Number(weeklyShiftMax[shift.id] || 0);
+        if (weeklyLimit && (empWeekShift[emp.id + '|' + weekKeyOf(date) + '|' + shift.id] || 0) >= weeklyLimit) return;
+        const capacity = Number((HR_SCHEDULE_SETTINGS.dailyCounts || {})[shift.id] || 0) || (Number(shift.capacity) || 0);
           const over = capacity && (dayCount[shift.id] || 0) >= capacity;
           const score = (over ? 10000 : 0) + (dayCount[shift.id] || 0) * 10 + (empShiftCount[emp.id][shift.id] || 0);
           if (!pick || score < pick.score) pick = { shift: shift, score: score };
@@ -1238,7 +1255,9 @@ function hrAutoSchedule() {
         if (capacity && (dayCount[shift.id] || 0) >= capacity) return;
         const own = empShiftCount[emp.id][shift.id] || 0;
         const cover = dayCount[shift.id] || 0;
-        const score = own * 100 + cover;
+        // Ưu tiên làm cùng ca 2 ngày liền (đỡ mệt hơn ngắt quãng).
+        const streakBonus = prevAssign[emp.id] === shift.id ? 150 : 0;
+        const score = own * 100 + cover - streakBonus;
         if (!best || score < best.score) best = { shift: shift, score: score };
       });
       if (!best || (maxWorkersToday && workersToday >= maxWorkersToday)) { assignOffOrWork(emp); return; }
@@ -1246,6 +1265,8 @@ function hrAutoSchedule() {
       workersToday++;
       dayCount[best.shift.id]++;
       empShiftCount[emp.id][best.shift.id]++;
+      const weekCountKey = emp.id + '|' + weekKeyOf(date) + '|' + best.shift.id;
+      empWeekShift[weekCountKey] = (empWeekShift[weekCountKey] || 0) + 1;
     });
     HR_SCHEDULE_CHANGED[date] = true;
   });
