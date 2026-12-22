@@ -560,7 +560,8 @@ function hrRenderScheduleGrid() {
     const dow = new Date(date + 'T00:00:00').getDay();
     const weekend = dow === 0 || dow === 6;
     const holiday = hrIsHoliday(date);
-    html += '<th style="min-width:54px;' + (holiday ? 'background:#fef2f2;' : (weekend ? 'background:#f8fafc;' : '')) + '">' + day + (holiday ? ' 🎉' : '') + '</th>';
+    const thu = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][dow];
+    html += '<th style="min-width:54px;' + (holiday ? 'background:#fef2f2;' : (weekend ? 'background:#f8fafc;' : '')) + '">' + day + '<br><span style="font-weight:400;font-size:9px;color:#94a3b8">' + thu + '</span>' + (holiday ? ' 🎉' : '') + '</th>';
   });
   html += '</tr></thead><tbody>';
   employees.forEach(function (emp) {
