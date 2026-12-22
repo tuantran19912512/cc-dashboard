@@ -1285,28 +1285,23 @@ let HR_SWAP_REQUESTS = [];
 function hrSwapPageHtml() {
   const today = new Date().toISOString().slice(0, 10);
   return '<div class="panel">' +
-    '<div class="panel-head"><h3>Đổi ca giữa 2 nhân viên</h3></div>' +
-    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-bottom:10px">' +
+    '<div class="panel-head"><h3>Đổi ca</h3></div>' +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:10px">' +
       '<div><label class="small" for="hrSwapDate">Ngày</label><input id="hrSwapDate" type="date" value="' + today + '" style="width:100%"></div>' +
-      '<div><label class="small" for="hrSwapA">Nhân viên A</label><select id="hrSwapA" class="select" style="width:100%"></select></div>' +
-      '<div><label class="small" for="hrSwapB">Nhân viên B</label><select id="hrSwapB" class="select" style="width:100%"></select></div>' +
-      '<div style="display:flex;align-items:flex-end;gap:6px"><button type="button" class="btn btn-primary" id="hrSwapRun">' + (canManageSchedule() ? '🔁 Đổi ca' : '📨 Gửi yêu cầu đổi ca') + '</button></div>' +
+      '<div><label class="small" for="hrSwapEmp">Nhân viên</label><select id="hrSwapEmp" class="select" style="width:100%"></select></div>' +
+      '<div><label class="small" for="hrSwapFrom">Ca hiện tại</label><select id="hrSwapFrom" class="select" style="width:100%"></select></div>' +
+      '<div><label class="small" for="hrSwapTo">Đổi sang ca</label><select id="hrSwapTo" class="select" style="width:100%"></select></div>' +
+      '<div><label class="small" for="hrSwapNote">Ghi chú</label><input id="hrSwapNote" type="text" style="width:100%"></div>' +
+      '<div style="display:flex;align-items:flex-end;gap:6px"><button type="button" class="btn btn-primary" id="hrSwapRun">' + (canManageSchedule() ? '🔁 Đổi ca ngay' : '📨 Gửi yêu cầu đổi ca') + '</button></div>' +
     '</div>' +
     '<div id="hrSwapInfo" class="small muted"></div>' +
     '<h4 style="margin:14px 0 6px">Yêu cầu đổi ca</h4>' +
-    '<div class="table-scroll"><table class="data-table"><thead><tr><th>Ngày</th><th>Nhân viên A</th><th>Nhân viên B</th><th>Trạng thái</th><th></th></tr></thead><tbody id="hrSwapBody"><tr><td colspan="5">Đang tải...</td></tr></tbody></table></div>' +
+    '<div class="table-scroll"><table class="data-table"><thead><tr><th>Ngày</th><th>Nhân viên</th><th>Từ ca</th><th>Sang ca</th><th>Ghi chú</th><th>Trạng thái</th><th></th></tr></thead><tbody id="hrSwapBody"><tr><td colspan="7">Đang tải...</td></tr></tbody></table></div>' +
   '</div>';
 }
-function hrApplySwap(date, a, b) {
-  const ref = db.collection('schedules').doc(date);
-  return ref.get().then(function (snap) {
-    const assign = (snap.exists && snap.data().assign) || {};
-    const shiftA = assign[a] || '';
-    const shiftB = assign[b] || '';
-    assign[a] = shiftB;
-    assign[b] = shiftA;
-    return ref.set({ date: date, assign: assign, updatedAt: new Date().toISOString() }, { merge: true });
-  });
+function hrShiftLabel(shiftId) {
+  const shift = HR_SHIFTS.filter(function (x) { return x.id === shiftId; })[0];
+  return shift ? String(shift.short || shift.name || '') : '';
 }
 function hrLoadSwapRequests() {
   return db.collection('swapRequests').get().then(function (snap) {
@@ -1316,12 +1311,22 @@ function hrLoadSwapRequests() {
     return HR_SWAP_REQUESTS;
   }).catch(function () { HR_SWAP_REQUESTS = []; return HR_SWAP_REQUESTS; });
 }
+function hrApplyShiftChange(date, employeeId, toShiftId) {
+  const ref = db.collection('schedules').doc(date);
+  return ref.get().then(function (snap) {
+    const assign = (snap.exists && snap.data().assign) || {};
+    assign[employeeId] = toShiftId;
+    return ref.set({ date: date, assign: assign, updatedAt: new Date().toISOString() }, { merge: true });
+  });
+}
 function hrRenderSwapRequests() {
   const body = document.getElementById('hrSwapBody');
   if (!body) return;
   const canManage = canManageSchedule();
   body.innerHTML = HR_SWAP_REQUESTS.map(function (item) {
-    return '<tr><td class="nowrap">' + esc(item.date || '') + '</td><td>' + esc(item.aName || '') + '</td><td>' + esc(item.bName || '') + '</td>' +
+    return '<tr><td class="nowrap">' + esc(item.date || '') + '</td><td>' + esc(item.employeeName || '') + '</td>' +
+      '<td>' + esc(item.fromShiftName || '') + '</td><td><strong>' + esc(item.toShiftName || '') + '</strong></td>' +
+      '<td>' + esc(item.note || '') + '</td>' +
       '<td>' + (item.status === 'approved' ? '<span class="chip chip-ok">Đã duyệt</span>' : item.status === 'rejected' ? '<span class="chip chip-danger">Từ chối</span>' : '<span class="chip chip-warn">Chờ duyệt</span>') + '</td>' +
       '<td class="nowrap">' +
         (canManage && item.status === 'pending'
@@ -1330,16 +1335,16 @@ function hrRenderSwapRequests() {
           : '') +
         (canManage ? '<button type="button" class="btn btn-ghost btn-sm" data-swap-del="' + esc(item.id) + '">Xóa</button>' : '') +
       '</td></tr>';
-  }).join('') || '<tr><td colspan="5" class="muted">Chưa có yêu cầu nào.</td></tr>';
+  }).join('') || '<tr><td colspan="7" class="muted">Chưa có yêu cầu nào.</td></tr>';
   body.querySelectorAll('[data-swap-ok]').forEach(function (btn) {
     btn.addEventListener('click', function () {
       const item = HR_SWAP_REQUESTS.filter(function (x) { return x.id === btn.getAttribute('data-swap-ok'); })[0];
       if (!item) return;
-      hrApplySwap(item.date, item.aId, item.bId).then(function () {
+      hrApplyShiftChange(item.date, item.employeeId, item.toShiftId).then(function () {
         return db.collection('swapRequests').doc(item.id).set({ status: 'approved', decidedAt: new Date().toISOString() }, { merge: true });
       }).then(hrLoadSwapRequests).then(hrRenderSwapRequests).then(function () {
-        toast('Đã duyệt và đổi ca.', 'ok');
-        return hrLoadSchedule(HR_SCHEDULE_MONTH);
+        toast('Đã duyệt và cập nhật ca.', 'ok');
+        return hrLoadSchedule(item.date.slice(0, 7));
       }).catch(function (err) { toast(err.message, 'error'); });
     });
   });
@@ -1357,32 +1362,65 @@ function hrRenderSwapRequests() {
   });
 }
 function hrBindSwapPage() {
-  const selectA = document.getElementById('hrSwapA');
-  if (!selectA) return;
-  hrLoadEmployees().then(function (employees) {
-    const options = employees.filter(function (emp) { return emp.status !== 'inactive'; }).map(function (emp) {
+  const empSelect = document.getElementById('hrSwapEmp');
+  if (!empSelect) return;
+  Promise.all([hrLoadEmployees(), hrLoadShifts()]).then(function () {
+    empSelect.innerHTML = HR_EMPLOYEES.filter(function (emp) { return emp.status !== 'inactive'; }).map(function (emp) {
       return '<option value="' + esc(emp.id) + '">' + esc(emp.name) + '</option>';
     }).join('');
-    document.getElementById('hrSwapA').innerHTML = options;
-    document.getElementById('hrSwapB').innerHTML = options;
+    const shiftOptions = HR_SHIFTS.map(function (shift) {
+      return '<option value="' + esc(shift.id) + '">' + esc(shift.short || shift.name) + '</option>';
+    }).join('');
+    document.getElementById('hrSwapFrom').innerHTML = '<option value="">(chưa có ca)</option>' + shiftOptions;
+    document.getElementById('hrSwapTo').innerHTML = shiftOptions;
+    hrFillCurrentShift();
   });
   hrLoadSwapRequests().then(hrRenderSwapRequests);
+
+  function hrFillCurrentShift() {
+    const date = document.getElementById('hrSwapDate').value;
+    const empId = empSelect.value;
+    if (!date || !empId) return;
+    db.collection('schedules').doc(date).get().then(function (snap) {
+      const assign = (snap.exists && snap.data().assign) || {};
+      const current = assign[empId] || '';
+      const fromSelect = document.getElementById('hrSwapFrom');
+      if (fromSelect) fromSelect.value = current;
+    }).catch(function () {});
+  }
+  document.getElementById('hrSwapDate').addEventListener('change', hrFillCurrentShift);
+  empSelect.addEventListener('change', hrFillCurrentShift);
+
   document.getElementById('hrSwapRun').addEventListener('click', function () {
     const date = document.getElementById('hrSwapDate').value;
-    const a = document.getElementById('hrSwapA').value;
-    const b = document.getElementById('hrSwapB').value;
-    if (!date || !a || !b) { toast('Chọn đủ ngày và 2 nhân viên.', 'warn'); return; }
-    if (a === b) { toast('Chọn 2 nhân viên khác nhau.', 'warn'); return; }
-    const nameOf = function (id) { const emp = HR_EMPLOYEES.filter(function (x) { return x.id === id; })[0]; return emp ? emp.name : id; };
+    const empId = empSelect.value;
+    const emp = HR_EMPLOYEES.filter(function (x) { return x.id === empId; })[0];
+    const fromShift = document.getElementById('hrSwapFrom').value;
+    const toShift = document.getElementById('hrSwapTo').value;
+    const note = String(document.getElementById('hrSwapNote').value || '').trim();
+    if (!date || !empId || !toShift) { toast('Chọn đủ ngày, nhân viên và ca muốn đổi sang.', 'warn'); return; }
+    if (fromShift === toShift) { toast('Ca hiện tại và ca muốn đổi giống nhau.', 'warn'); return; }
     if (canManageSchedule()) {
-      hrApplySwap(date, a, b).then(function () {
-        document.getElementById('hrSwapInfo').textContent = 'Đã đổi ca ngày ' + date + '.';
+      hrApplyShiftChange(date, empId, toShift).then(function () {
+        document.getElementById('hrSwapInfo').textContent = 'Đã đổi ca ' + date + ' cho ' + (emp ? emp.name : '') + '.';
         toast('Đã đổi ca thành công.', 'ok');
+        return hrLoadSchedule(date.slice(0, 7));
       }).catch(function (err) { toast(err.message, 'error'); });
       return;
     }
-    db.collection('swapRequests').add({ date: date, aId: a, aName: nameOf(a), bId: b, bName: nameOf(b), status: 'pending', requesterEmail: (state.session || {}).email || '', createdAt: new Date().toISOString() })
-      .then(function () { toast('Đã gửi yêu cầu đổi ca - chờ quản lý duyệt.', 'ok'); return hrLoadSwapRequests(); })
+    db.collection('swapRequests').add({
+      date: date,
+      employeeId: empId,
+      employeeName: emp ? emp.name : '',
+      fromShiftId: fromShift,
+      fromShiftName: hrShiftLabel(fromShift) || '(trống)',
+      toShiftId: toShift,
+      toShiftName: hrShiftLabel(toShift),
+      note: note,
+      status: 'pending',
+      requesterEmail: (state.session || {}).email || '',
+      createdAt: new Date().toISOString()
+    }).then(function () { toast('Đã gửi yêu cầu đổi ca - chờ quản lý duyệt.', 'ok'); return hrLoadSwapRequests(); })
       .then(hrRenderSwapRequests).catch(function (err) { toast(err.message, 'error'); });
   });
 }
