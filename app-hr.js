@@ -822,9 +822,17 @@ function hrRenderScheduleHistory() {
       return '<div style="display:flex;gap:8px;align-items:center;border-bottom:1px solid #e2e8f0;padding:5px 0">' +
         '<span class="chip">' + esc(item.label || item.month) + '</span>' +
         '<span class="small muted">lưu ' + esc(String(item.savedAt || '').slice(0, 16).replace('T', ' ')) + (item.savedBy ? ' · ' + esc(item.savedBy) : '') + '</span>' +
-        (canManageSchedule() ? '<button type="button" class="btn btn-ghost btn-sm" data-history-view="' + esc(item.month) + '">Xem</button>' : '') +
+        (canManageSchedule() ? '<button type="button" class="btn btn-ghost btn-sm" data-history-view="' + esc(item.month) + '">Xem</button>' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-history-del="' + esc(item.month) + '">Xóa</button>' : '') +
       '</div>';
     }).join('') : '<p class="muted small" style="margin:0">Chưa có lịch nào được lưu.</p>');
+  container.querySelectorAll('[data-history-del]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const month = btn.getAttribute('data-history-del');
+      if (!confirm('Xóa bản lưu lịch ' + month + '?')) return;
+      db.collection('scheduleHistory').doc(month).delete().then(hrLoadScheduleHistory).then(hrRenderScheduleHistory).catch(function (err) { toast(err.message, 'error'); });
+    });
+  });
   container.querySelectorAll('[data-history-view]').forEach(function (btn) {
     btn.addEventListener('click', function () {
       const item = HR_SCHEDULE_HISTORY.filter(function (x) { return x.month === btn.getAttribute('data-history-view'); })[0];
