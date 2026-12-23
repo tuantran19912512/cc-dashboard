@@ -243,11 +243,13 @@
         { label: '🔁 Đổi ca', action: 'page', target: 'hr-swap' },
         { label: '🌴 Xin nghỉ phép', action: 'page', target: 'hr-leave' },
         { label: '⏰ Cài đặt ca làm việc', action: 'page', target: 'hr-shifts' },
-        { label: '🎉 Cài đặt nghỉ phép / nghỉ lễ', action: 'page', target: 'hr-holidays' }
+        { label: '🎉 Cài đặt nghỉ phép / nghỉ lễ', action: 'page', target: 'hr-holidays' },
+        { label: '📜 Quy tắc xếp lịch', action: 'page', target: 'hr-rules' }
       ] : [
         { label: '🗓 Lịch làm việc', action: 'page', target: 'hr-schedule' },
         { label: '🔁 Đổi ca', action: 'page', target: 'hr-swap' },
-        { label: '🌴 Xin nghỉ phép', action: 'page', target: 'hr-leave' }
+        { label: '🌴 Xin nghỉ phép', action: 'page', target: 'hr-leave' },
+        { label: '📜 Quy tắc xếp lịch', action: 'page', target: 'hr-rules' }
       ]) },
       { title: 'Quản trị', items: (session.role === 'admin' ? [
         { label: '🔐 Người dùng truy cập', action: 'page', target: 'admin-users' }
