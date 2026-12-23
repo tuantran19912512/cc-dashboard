@@ -1283,6 +1283,40 @@ function hrAutoSchedule() {
     });
     HR_SCHEDULE_CHANGED[date] = true;
   });
+  // Cân bằng lại CC theo tuần: chuyển 1 CC từ người 3 ca sang người 0 ca.
+  const ccShiftFinal = HR_SHIFTS.filter(function (s) { return normVi(s.short || s.name).replace(/\s+/g, '') === 'cc'; })[0];
+  if (ccShiftFinal) {
+    const weeks = {};
+    dates.forEach(function (date) { (weeks[weekKeyOf(date)] = weeks[weekKeyOf(date)] || []).push(date); });
+    Object.keys(weeks).forEach(function (weekKey) {
+      const counts = {};
+      employees.forEach(function (emp) {
+        counts[emp.id] = weeks[weekKey].filter(function (date) { return ((HR_SCHEDULE_DRAFT[date] || {})[emp.id] === ccShiftFinal.id); });
+      });
+      let guard = 0;
+      while (guard++ < 20) {
+        const sorted = employees.slice().sort(function (a, b) { return counts[b.id].length - counts[a.id].length; });
+        const rich = sorted[0];
+        const poor = sorted[sorted.length - 1];
+        if (!rich || !poor || rich.id === poor.id) break;
+        if (counts[rich.id].length < 3 || counts[poor.id].length > 0) break;
+        const moveDate = counts[rich.id].find(function (date) {
+          const dow = new Date(date + 'T00:00:00').getDay();
+          if (dow === 0) return false;
+          const poorAssign = HR_SCHEDULE_DRAFT[date] || {};
+          if (poorAssign[poor.id] === 'OFF') return false;
+          return hrForbiddenShifts(poor.id, dow).indexOf(ccShiftFinal.id) < 0;
+        });
+        if (!moveDate) break;
+        const dayAssign = HR_SCHEDULE_DRAFT[moveDate];
+        const poorOldShift = dayAssign[poor.id] || '';
+        dayAssign[poor.id] = ccShiftFinal.id;
+        dayAssign[rich.id] = poorOldShift;
+        counts[rich.id] = counts[rich.id].filter(function (d) { return d !== moveDate; });
+        counts[poor.id].push(moveDate);
+      }
+    });
+  }
   hrRenderScheduleGrid();
   toast('Đã sắp tự động xoay ca - cuối tuần mỗi người nghỉ 1 ngày.', 'ok');
 }function hrBindSchedulePage() {
