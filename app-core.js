@@ -230,8 +230,14 @@
   // Bảng điều khiển trái
   // =====================================================================
   let NAV_OPEN = (function () { try { return localStorage.getItem('ccNavOpen_v2') !== '0'; } catch (e) { return true; } })();
-  let NAV_GROUPS_OPEN = (function () { try { return JSON.parse(localStorage.getItem('ccNavGroups_v2') || '{}'); } catch (e) { return {}; } })();
-  function navGroupOpen(key) { return NAV_GROUPS_OPEN[key] === true; }
+  let NAV_GROUPS_OPEN = (function () {
+    try {
+      const saved = JSON.parse(localStorage.getItem('ccNavGroups_v2') || 'null');
+      if (saved && typeof saved === 'object') return saved;
+    } catch (e) {}
+    return { hr: false };
+  })();
+  function navGroupOpen(key) { return NAV_GROUPS_OPEN[key] !== false; }
   function toggleNavGroup(key) {
     NAV_GROUPS_OPEN[key] = !navGroupOpen(key);
     try { localStorage.setItem('ccNavGroups_v2', JSON.stringify(NAV_GROUPS_OPEN)); } catch (e) {}
@@ -264,23 +270,23 @@
         { label: '🌴 Xin nghỉ phép', action: 'page', target: 'hr-leave' },
         { label: '📜 Quy tắc xếp lịch', action: 'page', target: 'hr-rules' }
       ]) },
-      { title: 'Quản trị', perm: 'menu_admin', items: (session.role === 'admin' ? [
+      { title: 'Quản trị', key: 'admin', perm: 'menu_admin', items: (session.role === 'admin' ? [
         { label: '🔐 Người dùng truy cập', action: 'page', target: 'admin-users' }
       ] : []) },
-      { title: 'Báo cáo ticket', perm: 'menu_ticket', items: [
+      { title: 'Báo cáo ticket', key: 'ticket', perm: 'menu_ticket', items: [
         { label: '📊 Báo cáo ticket', action: 'page', target: 'ticket' },
         { label: '⏰ Phiếu trễ', action: 'scroll', target: 'late' },
         { label: '⚠️ Lỗi nghiệp vụ', action: 'scroll', target: 'errors' },
         { label: '🏆 Tính thưởng', action: 'scroll', target: 'bonus' },
         { label: '📈 So sánh 2 tháng', action: 'scroll', target: 'compare' }
       ] },
-      { title: 'Dữ liệu ticket', perm: 'menu_data', items: [
+      { title: 'Dữ liệu ticket', key: 'data', perm: 'menu_data', items: [
         { label: '⬇ Nhập file CC (Excel/CSV/JSON)', action: 'cc' },
         { label: '⚡ Bookmarklet CC', action: 'bookmarklet' },
         { label: '📂 Tải năm từ Firebase', action: 'driveLoad' },
         { label: '💾 Lưu năm lên Firebase', action: 'driveSave' }
       ] },
-      { title: 'Cấu hình ticket', perm: 'menu_config', items: [
+      { title: 'Cấu hình ticket', key: 'config', perm: 'menu_config', items: [
         { label: '🔑 Từ khóa mở phiếu', action: 'kwOpen' },
         { label: '🔑 Từ khóa đóng phiếu', action: 'kwClose' },
         { label: '👥 Nhân viên team', action: 'employees' },
