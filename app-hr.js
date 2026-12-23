@@ -72,14 +72,12 @@ const PERMISSION_DEFS = [
 const MENU_PERMISSION_DEFS = [
   { id: 'menu_hr', label: 'Danh mục: Quản lý nhân sự' },
   { id: 'menu_admin', label: 'Danh mục: Quản trị' },
-  { id: 'menu_ticket', label: 'Danh mục: Báo cáo ticket' },
-  { id: 'menu_data', label: 'Danh mục: Dữ liệu ticket' },
-  { id: 'menu_config', label: 'Danh mục: Cấu hình ticket' }
+  { id: 'menu_ticket', label: 'Danh mục: Thống kê phiếu xử lý kỹ thuật online' }
 ];
 const DEFAULT_PERMISSIONS = {
   admin: PERMISSION_DEFS.map(function (item) { return item.id; }).concat(MENU_PERMISSION_DEFS.map(function (item) { return item.id; })),
   manager: PERMISSION_DEFS.map(function (item) { return item.id; }).filter(function (id) { return id !== 'users_manage'; })
-    .concat(['menu_hr', 'menu_ticket', 'menu_data', 'menu_config']),
+    .concat(['menu_hr', 'menu_ticket']),
   staff: ['schedule_view', 'swap_request', 'leave_request', 'ticket_report', 'menu_hr', 'menu_ticket']
 };
 let HR_PERMISSIONS = null;

@@ -273,20 +273,16 @@
       { title: 'Quản trị', key: 'admin', perm: 'menu_admin', items: (session.role === 'admin' ? [
         { label: '🔐 Người dùng truy cập', action: 'page', target: 'admin-users' }
       ] : []) },
-      { title: 'Báo cáo ticket', key: 'ticket', perm: 'menu_ticket', items: [
+      { title: 'Thống kê phiếu xử lý kỹ thuật online', key: 'ticket', perm: 'menu_ticket', items: [
         { label: '📊 Báo cáo ticket', action: 'page', target: 'ticket' },
         { label: '⏰ Phiếu trễ', action: 'scroll', target: 'late' },
         { label: '⚠️ Lỗi nghiệp vụ', action: 'scroll', target: 'errors' },
         { label: '🏆 Tính thưởng', action: 'scroll', target: 'bonus' },
-        { label: '📈 So sánh 2 tháng', action: 'scroll', target: 'compare' }
-      ] },
-      { title: 'Dữ liệu ticket', key: 'data', perm: 'menu_data', items: [
+        { label: '📈 So sánh 2 tháng', action: 'scroll', target: 'compare' },
         { label: '⬇ Nhập file CC (Excel/CSV/JSON)', action: 'cc' },
         { label: '⚡ Bookmarklet CC', action: 'bookmarklet' },
         { label: '📂 Tải năm từ Firebase', action: 'driveLoad' },
-        { label: '💾 Lưu năm lên Firebase', action: 'driveSave' }
-      ] },
-      { title: 'Cấu hình ticket', key: 'config', perm: 'menu_config', items: [
+        { label: '💾 Lưu năm lên Firebase', action: 'driveSave' },
         { label: '🔑 Từ khóa mở phiếu', action: 'kwOpen' },
         { label: '🔑 Từ khóa đóng phiếu', action: 'kwClose' },
         { label: '👥 Nhân viên team', action: 'employees' },
