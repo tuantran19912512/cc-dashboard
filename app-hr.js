@@ -1309,7 +1309,8 @@ function hrAutoSchedule() {
       while (guard++ < 20) {
         const sorted = employees.slice().sort(function (a, b) { return counts[b.id].length - counts[a.id].length; });
         const rich = sorted[0];
-        const poor = sorted[sorted.length - 1];
+        // Người nhận CC không bao giờ là quản lý.
+        const poor = sorted.filter(function (emp) { return !hrIsManager(emp); }).pop();
         if (!rich || !poor || rich.id === poor.id) break;
         if (counts[rich.id].length < 3 || counts[poor.id].length > 0) break;
         const moveDate = counts[rich.id].find(function (date) {
