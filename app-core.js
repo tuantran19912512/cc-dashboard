@@ -349,7 +349,7 @@
     return {
       keywordLists: KEYWORD_LISTS, employees: EMPLOYEES, sourceGroups: SOURCE_GROUPS, settings: SETTINGS,
       exclusions: EXCLUSIONS, conduct: CONDUCT, lateReasons: LATE_REASONS, explainEnabled: EXPLAIN_ENABLED,
-      overrides: OVERRIDES, savedAt: new Date().toISOString()
+      overrides: OVERRIDES, permissions: (typeof HR_PERMISSIONS !== 'undefined' ? HR_PERMISSIONS : null), savedAt: new Date().toISOString()
     };
   }
   function applyConfig(cfg) {
@@ -365,6 +365,7 @@
       if (cfg.lateReasons) saveLateReasons(cfg.lateReasons);
       if (cfg.explainEnabled !== undefined) saveExplainEnabled(!!cfg.explainEnabled);
       if (cfg.overrides) saveOverrides(cfg.overrides);
+      if (cfg.permissions && typeof setPermissions === 'function') setPermissions(cfg.permissions);
     } finally { CONFIG_APPLYING = false; }
   }
   function syncConfigFromServer() {

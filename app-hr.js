@@ -56,13 +56,43 @@ function hrPageBind(page) {
   else if (page === 'hr-leave') { hrBindLeavePage(); }
 }
 
-// Quyền quản lý lịch: quản trị hoặc quản lý. Nhân viên chỉ xem + gửi yêu cầu.
+// Quyền theo vai trò (quản trị / quản lý / nhân viên) - chỉnh được ở trang Người dùng truy cập.
+const PERMISSION_DEFS = [
+  { id: 'schedule_view', label: 'Xem lịch làm việc' },
+  { id: 'schedule_edit', label: 'Sửa lịch / sắp lịch tự động' },
+  { id: 'swap_request', label: 'Gửi yêu cầu đổi ca' },
+  { id: 'leave_request', label: 'Xin nghỉ phép' },
+  { id: 'approve', label: 'Duyệt đổi ca / nghỉ phép' },
+  { id: 'employees_manage', label: 'Quản lý nhân viên / ca / ngày lễ' },
+  { id: 'rules_manage', label: 'Quy tắc xếp lịch & ràng buộc ca' },
+  { id: 'ticket_report', label: 'Báo cáo ticket' },
+  { id: 'export_report', label: 'Xuất báo cáo (PDF/XLS/JPEG)' },
+  { id: 'users_manage', label: 'Quản lý người dùng & phân quyền' }
+];
+const DEFAULT_PERMISSIONS = {
+  admin: PERMISSION_DEFS.map(function (item) { return item.id; }),
+  manager: PERMISSION_DEFS.map(function (item) { return item.id; }).filter(function (id) { return id !== 'users_manage'; }),
+  staff: ['schedule_view', 'swap_request', 'leave_request', 'ticket_report']
+};
+let HR_PERMISSIONS = null;
+function setPermissions(matrix) { HR_PERMISSIONS = matrix && typeof matrix === 'object' ? matrix : null; }
+function permissionMatrix() { return HR_PERMISSIONS || DEFAULT_PERMISSIONS; }
+function sessionRoleKey() {
+  const role = (state.session && state.session.role) || 'viewer';
+  return role === 'admin' ? 'admin' : role === 'manager' ? 'manager' : 'staff';
+}
+function canPermission(id) {
+  if (state.previewAsStaff) {
+    return (DEFAULT_PERMISSIONS.staff).indexOf(id) >= 0;
+  }
+  const matrix = permissionMatrix();
+  return ((matrix[sessionRoleKey()] || []).indexOf(id) >= 0);
+}
+// Quyền quản lý lịch: theo bảng phân quyền (mặc định quản trị/quản lý).
 function canManageSchedule() {
-  if (state.previewAsStaff) return false;
-  return !!(state.session && (state.session.role === 'admin' || state.session.role === 'manager'));
+  return canPermission('schedule_edit');
 }function hrIsAdmin() {
-  if (state.previewAsStaff) return false;
-  return !!(state.session && state.session.role === 'admin');
+  return canPermission('users_manage');
 }
 
 // =====================================================================
@@ -91,6 +121,16 @@ function hrUsersHtml() {
       '<div style="display:flex;align-items:flex-end;gap:6px"><button type="button" class="btn btn-primary" id="hrUserSave">Lưu</button><button type="button" class="btn btn-secondary" id="hrUserReset">Mới</button></div>' +
     '</div>' +
     '<div class="table-scroll"><table class="data-table"><thead><tr><th>Email</th><th>Họ tên</th><th>Vai trò</th><th>Trạng thái</th><th></th></tr></thead><tbody id="hrUserBody"><tr><td colspan="5">Đang tải...</td></tr></tbody></table></div>' +
+    '<h4 style="margin:14px 0 6px">Phân quyền theo vai trò</h4>' +
+    '<p class="small muted" style="margin:0 0 6px">Tick chức năng được phép cho từng vai trò rồi bấm Lưu. Thay đổi áp dụng ngay khi tải lại trang.</p>' +
+    '<div class="table-scroll"><table class="data-table compact-table"><thead><tr><th>Chức năng</th><th style="text-align:center">Quản trị</th><th style="text-align:center">Quản lý</th><th style="text-align:center">Nhân viên</th></tr></thead><tbody>' +
+    PERMISSION_DEFS.map(function (item) {
+      return '<tr><td>' + esc(item.label) + '</td>' +
+        ['admin', 'manager', 'staff'].map(function (role) {
+          return '<td style="text-align:center"><input type="checkbox" class="perm-check" data-role="' + role + '" data-perm="' + item.id + '"></td>';
+        }).join('') + '</tr>';
+    }).join('') + '</tbody></table></div>' +
+    '<div style="display:flex;justify-content:flex-end;margin-top:8px"><button type="button" class="btn btn-primary" id="hrPermSave">Lưu phân quyền</button></div>' +
   '</div>';
 }
 function hrRenderUsers() {
@@ -104,6 +144,10 @@ function hrRenderUsers() {
       '<td class="nowrap"><button type="button" class="btn btn-ghost btn-sm" data-hr-user-edit="' + esc(user.email) + '">Sửa</button>' +
       '<button type="button" class="btn btn-ghost btn-sm" data-hr-user-del="' + esc(user.email) + '">Xóa</button></td></tr>';
   }).join('') || '<tr><td colspan="5" class="muted">Chưa có tài khoản nào - mọi người trong domain đều dùng được.</td></tr>';
+  const matrix = permissionMatrix();
+  document.querySelectorAll('.perm-check').forEach(function (cb) {
+    cb.checked = (matrix[cb.getAttribute('data-role')] || []).indexOf(cb.getAttribute('data-perm')) >= 0;
+  });
   body.querySelectorAll('[data-hr-user-edit]').forEach(function (btn) {
     btn.addEventListener('click', function () {
       const user = HR_USERS.filter(function (x) { return x.email === btn.getAttribute('data-hr-user-edit'); })[0];
@@ -141,6 +185,18 @@ function hrBindUsersPage() {
       document.getElementById('hrUserName').value = '';
       return hrLoadUsers();
     }).then(hrRenderUsers).catch(function (err) { toast(err.message, 'error'); });
+  });
+  const permSave = document.getElementById('hrPermSave');
+  if (permSave) permSave.addEventListener('click', function () {
+    const matrix = { admin: [], manager: [], staff: [] };
+    document.querySelectorAll('.perm-check').forEach(function (cb) {
+      if (!cb.checked) return;
+      matrix[cb.getAttribute('data-role')].push(cb.getAttribute('data-perm'));
+    });
+    setPermissions(matrix);
+    scheduleConfigSync();
+    toast('Đã lưu phân quyền.', 'ok');
+    renderReport();
   });
   document.getElementById('hrUserReset').addEventListener('click', function () {
     document.getElementById('hrUserEmail').value = '';
