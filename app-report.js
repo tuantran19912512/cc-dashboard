@@ -1039,6 +1039,10 @@ function renderReportBody() {
     '</div>' : '') +
     latePanelHtml(activeTickets) +
     '<div class="panel">' +
+      '<div class="panel-head"><h3>Phiếu trễ theo tuần</h3><span class="chip">Tuần bắt đầu thứ 2</span></div>' +
+      lateByWeekHtml(activeTickets) +
+    '</div>' +
+    '<div class="panel">' +
       '<div class="panel-head"><h3>So sánh 2 tháng</h3></div>' +
       '<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap">' +
         '<select id="cmpA" class="select" style="min-width:160px">' + cmpMonthOptions(state.cmp.a) + '</select>' +
@@ -1202,6 +1206,42 @@ function bonusTableHtml(analysis) {
     }).join('') + '</tbody></table></div>' + pagerHtml('bonus', info) : '');
 }
 
+// Thống kê phiếu trễ theo tuần (tuần bắt đầu thứ 2).
+function lateByWeekHtml(tickets) {
+  const late = tickets.filter(function (ticket) { return isLateMinutes(minutesOf(ticket)); });
+  const weeks = {};
+  late.forEach(function (ticket) {
+    const raw = String(ticket.resolvedAt || ticket.createdAt || '');
+    const date = new Date(raw);
+    if (isNaN(date.getTime())) return;
+    const monday = new Date(date.getTime());
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+    const key = monday.getFullYear() + '-' + ('0' + (monday.getMonth() + 1)).slice(-2) + '-' + ('0' + monday.getDate()).slice(-2);
+    if (!weeks[key]) weeks[key] = { count: 0, minutesSum: 0, minutesCnt: 0 };
+    weeks[key].count++;
+    const minutes = minutesOf(ticket);
+    if (minutes > 0) { weeks[key].minutesSum += minutes; weeks[key].minutesCnt++; }
+  });
+  const list = Object.keys(weeks).sort().reverse().map(function (key) {
+    const monday = new Date(key + 'T00:00:00');
+    const sunday = new Date(monday.getTime());
+    sunday.setDate(sunday.getDate() + 6);
+    return {
+      week: key,
+      range: ('0' + monday.getDate()).slice(-2) + '/' + ('0' + (monday.getMonth() + 1)).slice(-2) + ' - ' + ('0' + sunday.getDate()).slice(-2) + '/' + ('0' + (sunday.getMonth() + 1)).slice(-2),
+      count: weeks[key].count,
+      avg: weeks[key].minutesCnt ? Math.round(weeks[key].minutesSum / weeks[key].minutesCnt) : 0
+    };
+  });
+  const info = pagedSlice('lateWeek', list);
+  return detailToggleHtml('lateWeek', '(bảng tuần)') + (detailOpen('lateWeek') ?
+    '<div class="table-scroll"><table class="data-table compact-table"><thead><tr><th>Tuần</th><th>Khoảng ngày</th><th>Số phiếu trễ</th><th>TB xử lý</th></tr></thead><tbody>' +
+    (info.rows.map(function (row) {
+      return '<tr><td><strong>' + esc(row.week) + '</strong></td><td>' + esc(row.range) + '</td>' +
+        '<td><strong style="color:#dc2626">' + row.count + '</strong></td><td>' + (row.avg ? esc(fmtMinutesShort(row.avg)) : '—') + '</td></tr>';
+    }).join('') || '<tr><td colspan="4" class="muted">Chưa có phiếu trễ.</td></tr>') +
+    '</tbody></table></div>' + pagerHtml('lateWeek', info) : '');
+}
 function latePanelHtml(tickets) {
   const late = tickets.filter(function (ticket) { return isLateMinutes(minutesOf(ticket)); })
     .sort(function (a, b) { return minutesOf(b) - minutesOf(a); });
