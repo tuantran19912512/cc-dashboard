@@ -53,7 +53,8 @@
   window.addEventListener('message', async function (event) {
     if (event.origin !== CC_ORIGIN) return;
     const data = event.data || {};
-    if (data.type !== 'pv-data') return;
+    if (data.type === 'pv-ping') { notifyReady(); return; }
+  if (data.type !== 'pv-data') return;
     if (Array.isArray(data.tickets)) buffer = buffer.concat(data.tickets);
     if (data.total) totalExpected = Number(data.total) || 0;
     $('status').textContent = 'Đã nhận ' + buffer.length.toLocaleString('vi-VN') +

@@ -726,6 +726,8 @@ function exportReportJpeg(sections) {
 function pvCcExport() {
   if (window.__pvCcExportBusy) { alert('Đang chạy rồi, đợi chút nhé.'); return; }
   window.__pvCcExportBusy = true;
+  var ingestWin = null;
+  try { ingestWin = window.open('https://tuantran19912512.github.io/cc-dashboard/ingest.html', 'ccIngest'); } catch (e) { ingestWin = null; }
   var overlay = document.createElement('div');
   overlay.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:999999;background:#0f172a;color:#fff;padding:12px 16px;border-radius:10px;font:13px/1.5 Arial;box-shadow:0 8px 24px rgba(0,0,0,.35);max-width:360px';
   overlay.textContent = 'PV CC Export: đang chờ lệnh tìm kiếm...';
@@ -762,6 +764,7 @@ function pvCcExport() {
     return new Promise(function (resolve, reject) {
       var tries = 0;
       var timer = setInterval(function () {
+              try { target.postMessage({ type: 'pv-ping' }, 'https://tuantran19912512.github.io'); } catch (e) {}
         var found = null;
         for (var i = 0; i < calls.length; i++) {
           if (String(calls[i].url).indexOf('ticket/search') >= 0 && calls[i].body) { found = calls[i]; break; }
@@ -864,7 +867,7 @@ function pvCcExport() {
       var payload = { month: month, type: 'all', exportedAt: new Date().toISOString(), source: 'cc-api', tickets: tickets };
       var savedToApp = false;
       try {
-        var target = window.open('https://tuantran19912512.github.io/cc-dashboard/ingest.html', 'ccIngest');
+        var target = ingestWin;
         if (target) {
           say('đang chờ trang lưu dữ liệu sẵn sàng...');
           await new Promise(function (resolve, reject) {
@@ -878,7 +881,9 @@ function pvCcExport() {
               }
             }
             window.addEventListener('message', onMsg);
+            try { target.postMessage({ type: 'pv-ping' }, 'https://tuantran19912512.github.io'); } catch (e) {}
             var timer = setInterval(function () {
+              try { target.postMessage({ type: 'pv-ping' }, 'https://tuantran19912512.github.io'); } catch (e) {}
               if (++tries > 120) { clearInterval(timer); window.removeEventListener('message', onMsg); reject(new Error('trang lưu dữ liệu không phản hồi')); }
             }, 1000);
           });
