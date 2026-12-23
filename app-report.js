@@ -652,6 +652,121 @@ function radarChartSvg(items, color) {
 // =====================================================================
 // Trang báo cáo
 // =====================================================================
+// =====================================================================
+// Trang danh sách toàn bộ phiếu CC (50/trang)
+// =====================================================================
+function ticketDataPageHtml() {
+  return '<div class="page-head"><div><span class="eyebrow">Ticket</span>' +
+      '<h1>Danh sách phiếu</h1>' +
+      '<p class="muted small" style="margin:0">Toàn bộ dữ liệu CC đã nạp trong phiên - 50 phiếu/trang.</p></div></div>' +
+    '<div id="ticketDataBody"></div>';
+}
+function ticketDataPageBind() {
+  renderTicketDataTable();
+}
+function renderTicketDataTable() {
+  const body = document.getElementById('ticketDataBody');
+  if (!body) return;
+  const tickets = (state.data ? state.data.tickets : []).slice().sort(function (a, b) {
+    return String(b.resolvedAt || b.createdAt || '').localeCompare(String(a.resolvedAt || a.createdAt || ''));
+  });
+  const PAGE = 50;
+  const totalPages = Math.max(1, Math.ceil(tickets.length / PAGE));
+  let page = PAGE_STATE.ticketData || 1;
+  if (page > totalPages) page = totalPages;
+  PAGE_STATE.ticketData = page;
+  const rows = tickets.slice((page - 1) * PAGE, page * PAGE);
+  body.innerHTML = '<div class="panel">' +
+    '<div class="panel-head"><h3>Phiếu đã nạp</h3><span class="chip">' + tickets.length.toLocaleString('vi-VN') + ' phiếu</span>' +
+      '<div style="display:flex;gap:6px;margin-left:auto;align-items:center">' +
+        '<button type="button" class="btn btn-ghost btn-sm" data-ticket-page="' + (page - 1) + '"' + (page <= 1 ? ' disabled' : '') + '>← Trước</button>' +
+        '<span class="small">Trang ' + page + ' / ' + totalPages + '</span>' +
+        '<button type="button" class="btn btn-ghost btn-sm" data-ticket-page="' + (page + 1) + '"' + (page >= totalPages ? ' disabled' : '') + '>Sau →</button>' +
+      '</div></div>' +
+    '<div class="table-scroll"><table class="data-table"><thead><tr><th>Mã phiếu</th><th>Ngày tiếp nhận</th><th>Ngày xử lý</th><th>Phút</th><th>Ngành hàng</th><th>Nhân viên</th><th>Người tạo</th><th>Nguồn</th><th>Trạng thái</th><th>Nội dung phản ánh</th><th>Nội dung xử lý</th></tr></thead><tbody>' +
+    (rows.map(function (ticket) {
+      const minutes = minutesOf(ticket);
+      return '<tr><td class="ticket-code">' + esc(ticket.code) + '</td>' +
+        '<td class="nowrap">' + fmtDateTime(ticket.createdAt) + '</td>' +
+        '<td class="nowrap">' + fmtDateTime(ticket.resolvedAt) + '</td>' +
+        '<td class="nowrap">' + (minutes < 0 ? '—' : esc(fmtMinutesShort(minutes))) + '</td>' +
+        '<td>' + esc(categoryOfTicket(ticket).label) + '</td>' +
+        '<td>' + esc(ticket.assignee || '') + '</td>' +
+        '<td>' + esc(ticket.creator || '') + '</td>' +
+        '<td>' + esc(sourceOfTicket(ticket) || '') + '</td>' +
+        '<td>' + esc((STATUS_META[ticket.status] || {}).label || ticket.status) + '</td>' +
+        '<td class="ticket-type" title="' + esc(effectiveSubject_(ticket)) + '">' + esc(effectiveSubject_(ticket) || '') + '</td>' +
+        '<td class="ticket-type" title="' + esc(effectiveSolution_(ticket)) + '">' + esc(effectiveSolution_(ticket) || '') + '</td></tr>';
+    }).join('') || '<tr><td colspan="11" class="muted">Chưa có dữ liệu - hãy tải ticket trước.</td></tr>') +
+    '</tbody></table></div></div>';
+  body.querySelectorAll('[data-ticket-page]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      PAGE_STATE.ticketData = Number(btn.getAttribute('data-ticket-page')) || 1;
+      renderTicketDataTable();
+    });
+  });
+}
+// =====================================================================
+// Trang tải dữ liệu ticket từ CC vào hệ thống
+// =====================================================================
+function ticketLoadStatusHtml() {
+  if (!state.data || !state.data.tickets.length) return '<p class="muted" style="margin:0">Chưa có dữ liệu nào trong phiên - hãy tải ở các mục trên.</p>';
+  const tickets = state.data.tickets;
+  const dates = tickets.map(function (t) { return String(t.resolvedAt || t.createdAt || '').slice(0, 10); }).filter(Boolean).sort();
+  return '<p style="margin:0 0 4px"><b>' + tickets.length.toLocaleString('vi-VN') + '</b> phiếu đang mở</p>' +
+    '<p class="muted" style="margin:0">Khoảng ngày: ' + esc(dates[0] || '?') + ' → ' + esc(dates[dates.length - 1] || '?') + '</p>' +
+    '<div style="margin-top:8px"><button type="button" class="btn btn-secondary btn-sm" id="ticketLoadGoto">📊 Mở báo cáo</button></div>';
+}
+function ticketLoadPageHtml() {
+  return '<div class="page-head"><div><span class="eyebrow">Ticket</span>' +
+      '<h1>Tải dữ liệu ticket</h1>' +
+      '<p class="muted small" style="margin:0">Nạp ticket từ CC vào hệ thống: trực tiếp từ CC, từ file xuất, hoặc từ dữ liệu đã lưu trên Firebase.</p></div></div>' +
+    '<div class="charts-grid">' +
+      '<div class="chart-card">' +
+        '<div class="chart-head"><h3>1. Tải trực tiếp từ CC</h3></div>' +
+        '<p class="small muted" style="margin:0 0 10px">Chạy bookmarklet trên trang CC (dùng phiên đăng nhập của bạn) - dữ liệu tự gửi sang Firebase.</p>' +
+        '<button type="button" class="btn btn-primary" id="ticketLoadBookmarklet">⚡ Tạo bookmarklet CC</button>' +
+      '</div>' +
+      '<div class="chart-card">' +
+        '<div class="chart-head"><h3>2. Nhập file CC</h3></div>' +
+        '<p class="small muted" style="margin:0 0 10px">Hỗ trợ Excel (.xlsx), CSV, JSON - nạp nhiều file được, dữ liệu gộp theo mã phiếu.</p>' +
+        '<button type="button" class="btn btn-secondary" id="ticketLoadFile">⬇ Chọn file...</button>' +
+        '<form id="ccFileForm" class="hidden"><input type="file" id="ccFileInput" name="ccFile" accept=".xlsx,.csv,.json"></form>' +
+      '</div>' +
+      '<div class="chart-card">' +
+        '<div class="chart-head"><h3>3. Dữ liệu đã lưu trên Firebase</h3></div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">' +
+          '<div class="filter-field" style="flex:1"><label for="driveYearQuick">Năm</label>' +
+            '<select id="driveYearQuick" class="select" style="width:100%">' + driveYearOptionsHtml() + '</select></div>' +
+          '<button type="button" class="btn btn-primary" id="driveLoadQuick">📂 Tải năm</button>' +
+          '<button type="button" class="btn btn-secondary" id="driveSaveQuick">💾 Lưu dữ liệu đang có</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="chart-card">' +
+        '<div class="chart-head"><h3>Dữ liệu đang mở</h3></div>' +
+        '<div id="ticketLoadStatus" class="small">' + ticketLoadStatusHtml() + '</div>' +
+      '</div>' +
+    '</div>';
+}
+function ticketLoadPageBind() {
+  const bm = document.getElementById('ticketLoadBookmarklet');
+  if (bm) bm.addEventListener('click', openBookmarkletDialog);
+  const fileBtn = document.getElementById('ticketLoadFile');
+  if (fileBtn) fileBtn.addEventListener('click', function () { const input = document.getElementById('ccFileInput'); if (input) input.click(); });
+  const input = document.getElementById('ccFileInput');
+  if (input) input.addEventListener('change', importCcFile);
+  const loadBtn = document.getElementById('driveLoadQuick');
+  if (loadBtn) loadBtn.addEventListener('click', function () {
+    const year = document.getElementById('driveYearQuick').value;
+    if (!year) { toast('Chưa có dữ liệu năm nào.', 'warn'); return; }
+    loadDriveYear(year);
+  });
+  const saveBtn = document.getElementById('driveSaveQuick');
+  if (saveBtn) saveBtn.addEventListener('click', saveDriveData);
+  const goto = document.getElementById('ticketLoadGoto');
+  if (goto) goto.addEventListener('click', function () { setPage('ticket'); });
+  refreshDriveYearOptions();
+}
 function homePageHtml() {
   const session = state.session || {};
   const name = session.displayName || session.email || '';
@@ -732,7 +847,7 @@ function renderReport() {
       '</div>' +
     '</div></header>' +
     '<main class="report-main">' +
-      (state.page === 'ticket' ? ticketPageHtml() : state.page === 'home' ? homePageHtml() : hrPageHtml(state.page)) +
+      (state.page === 'ticket' ? ticketPageHtml() : state.page === 'ticket-load' ? ticketLoadPageHtml() : state.page === 'ticket-data' ? ticketDataPageHtml() : state.page === 'home' ? homePageHtml() : hrPageHtml(state.page)) +
     '</main>' +
     '</div></div>';
 
@@ -770,6 +885,10 @@ function renderReport() {
     renderReportBody();
     updateActionButtons();
     refreshDriveYearOptions();
+  } else if (state.page === 'ticket-load') {
+    ticketLoadPageBind();
+  } else if (state.page === 'ticket-data') {
+    ticketDataPageBind();
   } else {
     hrPageBind(state.page);
   }

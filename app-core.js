@@ -282,6 +282,7 @@
         { label: '🏆 Tính thưởng', action: 'scroll', target: 'bonus' },
         { label: '📈 So sánh 2 tháng', action: 'scroll', target: 'compare' },
         { subtitle: 'Dữ liệu' },
+        { label: '📋 Danh sách phiếu', action: 'page', target: 'ticket-data' },
         { label: '⬇ Nhập file CC (Excel/CSV/JSON)', action: 'cc' },
         { label: '⚡ Bookmarklet CC', action: 'bookmarklet' },
         { label: '📂 Tải năm từ Firebase', action: 'driveLoad' },
