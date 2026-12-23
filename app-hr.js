@@ -69,10 +69,18 @@ const PERMISSION_DEFS = [
   { id: 'export_report', label: 'Xuất báo cáo (PDF/XLS/JPEG)' },
   { id: 'users_manage', label: 'Quản lý người dùng & phân quyền' }
 ];
+const MENU_PERMISSION_DEFS = [
+  { id: 'menu_hr', label: 'Danh mục: Quản lý nhân sự' },
+  { id: 'menu_admin', label: 'Danh mục: Quản trị' },
+  { id: 'menu_ticket', label: 'Danh mục: Báo cáo ticket' },
+  { id: 'menu_data', label: 'Danh mục: Dữ liệu ticket' },
+  { id: 'menu_config', label: 'Danh mục: Cấu hình ticket' }
+];
 const DEFAULT_PERMISSIONS = {
-  admin: PERMISSION_DEFS.map(function (item) { return item.id; }),
-  manager: PERMISSION_DEFS.map(function (item) { return item.id; }).filter(function (id) { return id !== 'users_manage'; }),
-  staff: ['schedule_view', 'swap_request', 'leave_request', 'ticket_report']
+  admin: PERMISSION_DEFS.map(function (item) { return item.id; }).concat(MENU_PERMISSION_DEFS.map(function (item) { return item.id; })),
+  manager: PERMISSION_DEFS.map(function (item) { return item.id; }).filter(function (id) { return id !== 'users_manage'; })
+    .concat(['menu_hr', 'menu_ticket', 'menu_data', 'menu_config']),
+  staff: ['schedule_view', 'swap_request', 'leave_request', 'ticket_report', 'menu_hr', 'menu_ticket']
 };
 let HR_PERMISSIONS = null;
 function setPermissions(matrix) { HR_PERMISSIONS = matrix && typeof matrix === 'object' ? matrix : null; }
@@ -124,7 +132,7 @@ function hrUsersHtml() {
     '<h4 style="margin:14px 0 6px">Phân quyền theo vai trò</h4>' +
     '<p class="small muted" style="margin:0 0 6px">Tick chức năng được phép cho từng vai trò rồi bấm Lưu. Thay đổi áp dụng ngay khi tải lại trang.</p>' +
     '<div class="table-scroll"><table class="data-table compact-table"><thead><tr><th>Chức năng</th><th style="text-align:center">Quản trị</th><th style="text-align:center">Quản lý</th><th style="text-align:center">Nhân viên</th></tr></thead><tbody>' +
-    PERMISSION_DEFS.map(function (item) {
+    PERMISSION_DEFS.concat(MENU_PERMISSION_DEFS).map(function (item) {
       return '<tr><td>' + esc(item.label) + '</td>' +
         ['admin', 'manager', 'staff'].map(function (role) {
           return '<td style="text-align:center"><input type="checkbox" class="perm-check" data-role="' + role + '" data-perm="' + item.id + '"></td>';

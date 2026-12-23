@@ -250,7 +250,7 @@
   }
   function sideNavHtml(session) {
     const groups = [
-      { title: 'Quản lý nhân sự', key: 'hr', items: (canManageSchedule() ? [
+      { title: 'Quản lý nhân sự', key: 'hr', perm: 'menu_hr', items: (canManageSchedule() ? [
         { label: '👥 Danh sách nhân viên', action: 'page', target: 'hr-employees' },
         { label: '🗓 Sắp lịch làm việc', action: 'page', target: 'hr-schedule' },
         { label: '🔁 Đổi ca', action: 'page', target: 'hr-swap' },
@@ -264,23 +264,23 @@
         { label: '🌴 Xin nghỉ phép', action: 'page', target: 'hr-leave' },
         { label: '📜 Quy tắc xếp lịch', action: 'page', target: 'hr-rules' }
       ]) },
-      { title: 'Quản trị', items: (session.role === 'admin' ? [
+      { title: 'Quản trị', perm: 'menu_admin', items: (session.role === 'admin' ? [
         { label: '🔐 Người dùng truy cập', action: 'page', target: 'admin-users' }
       ] : []) },
-      { title: 'Báo cáo ticket', items: [
+      { title: 'Báo cáo ticket', perm: 'menu_ticket', items: [
         { label: '📊 Báo cáo ticket', action: 'page', target: 'ticket' },
         { label: '⏰ Phiếu trễ', action: 'scroll', target: 'late' },
         { label: '⚠️ Lỗi nghiệp vụ', action: 'scroll', target: 'errors' },
         { label: '🏆 Tính thưởng', action: 'scroll', target: 'bonus' },
         { label: '📈 So sánh 2 tháng', action: 'scroll', target: 'compare' }
       ] },
-      { title: 'Dữ liệu ticket', items: [
+      { title: 'Dữ liệu ticket', perm: 'menu_data', items: [
         { label: '⬇ Nhập file CC (Excel/CSV/JSON)', action: 'cc' },
         { label: '⚡ Bookmarklet CC', action: 'bookmarklet' },
         { label: '📂 Tải năm từ Firebase', action: 'driveLoad' },
         { label: '💾 Lưu năm lên Firebase', action: 'driveSave' }
       ] },
-      { title: 'Cấu hình ticket', items: [
+      { title: 'Cấu hình ticket', perm: 'menu_config', items: [
         { label: '🔑 Từ khóa mở phiếu', action: 'kwOpen' },
         { label: '🔑 Từ khóa đóng phiếu', action: 'kwClose' },
         { label: '👥 Nhân viên team', action: 'employees' },
@@ -290,7 +290,7 @@
       ] }
     ];
     return '<button type="button" class="side-nav-item side-nav-toggle" id="navToggle">☰ Ẩn bảng điều khiển</button>' +
-      groups.filter(function (group) { return group.items.length; }).map(function (group) {
+      groups.filter(function (group) { return group.items.length && (!group.perm || canPermission(group.perm)); }).map(function (group) {
         const key = group.key || '';
         const open = key ? navGroupOpen(key) : true;
         return '<div class="side-nav-group" data-group-key="' + esc(key) + '">' +
