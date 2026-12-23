@@ -308,6 +308,8 @@
     renderReport();
     syncConfigFromServer();
     startPresence();
+    // Nhân sự team lấy từ Quản lý nhân sự (hrEmployees) dùng chung cho báo cáo ticket.
+    if (typeof hrLoadEmployees === 'function') hrLoadEmployees().then(function () { if (state.page === 'ticket') renderReportBody(); }).catch(function () {});
   }
 
   // =====================================================================
@@ -374,7 +376,6 @@
         { subtitle: 'Cấu hình' },
         { label: '🔑 Từ khóa mở phiếu', action: 'kwOpen' },
         { label: '🔑 Từ khóa đóng phiếu', action: 'kwClose' },
-        { label: '👥 Nhân viên team', action: 'employees' },
         { label: '🏷 Nguồn nhận', action: 'sources' },
         { label: '⚙ Công cụ báo cáo', action: 'settings' },
         { label: '🖨 Xuất báo cáo (PDF/XLS/JPEG)', action: 'exportReport' }
@@ -425,7 +426,6 @@
       jsonExport: exportJson,
       kwOpen: function () { openKeywordEditor('open'); },
       kwClose: function () { openKeywordEditor('close'); },
-      employees: openEmployeeDialog,
       sources: openSourceEditor,
       settings: openSettingsDialog,
       exportReport: openExportDialog
