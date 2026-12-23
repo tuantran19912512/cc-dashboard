@@ -1703,6 +1703,7 @@ function loadDriveYear(year) {
     updateActionButtons();
     progress.close();
     toast('Đã tải ' + incoming.length + ' phiếu của năm ' + year + '.', 'ok');
+    if (state.page === 'ticket-data') renderReport();
   }).catch(function (err) {
     progress.close();
     toast('Lỗi tải dữ liệu: ' + err.message, 'error');
