@@ -440,7 +440,10 @@ function filteredTickets() {
   }
   return tickets;
 }
-function filterLabel(value) {
+function latestMonthOfData() {
+  const months = dataMonths();
+  return months[0] || 'all';
+}function filterLabel(value) {
   if (!value || value === 'all') return 'Tất cả';
   if (/^[0-9]{4}$/.test(value)) return 'Năm ' + value;
   return monthLabel(value);
@@ -456,13 +459,9 @@ function dataMonths() {
 function monthOptions(selected) {
   const values = [{ value: 'all', label: 'Tất cả' }];
   if (state.data) {
-    const months = dataMonths();
-    const years = [];
-    months.forEach(function (m) { const y = m.slice(0, 4); if (years.indexOf(y) < 0) years.push(y); });
-    years.forEach(function (y) { values.push({ value: y, label: 'Năm ' + y }); });
-    months.forEach(function (m) { values.push({ value: m, label: monthLabel(m) }); });
+    dataMonths().forEach(function (m) { values.push({ value: m, label: monthLabel(m) }); });
   } else {
-    values[0].label = 'Nhập file để chọn tháng/năm';
+    values[0].label = 'Nhập file để chọn tháng';
   }
   return values.map(function (option) {
     return '<option value="' + esc(option.value) + '"' + (option.value === selected ? ' selected' : '') + '>' + esc(option.label) + '</option>';
@@ -864,16 +863,6 @@ function ticketPageHtml() {
           '<option value="ontime"' + (state.filters.sla === 'ontime' ? ' selected' : '') + '>Dưới 1h</option>' +
           '<option value="unknown"' + (state.filters.sla === 'unknown' ? ' selected' : '') + '>Chưa xác định</option>' +
         '</select></div>' +
-      '<button type="button" class="btn btn-primary" id="loadCcBtn">⬇ Tải dữ liệu từ CC</button>' +
-      '<button type="button" class="btn btn-ghost" id="bookmarkletBtn">⚡ Lấy nhanh từ CC</button>' +
-      '<div class="filter-field"><label for="driveYearQuick">Dữ liệu năm (Drive)</label>' +
-        '<select id="driveYearQuick" class="select" style="min-width:180px">' + driveYearOptionsHtml() + '</select></div>' +
-      '<button type="button" class="btn btn-secondary" id="driveLoadQuick">📂 Tải năm</button>' +
-      '<button type="button" class="btn btn-secondary" id="driveSaveQuick">💾 Lưu lên Drive</button>' +
-      '<button type="button" class="btn btn-ghost" id="clearDataBtn" title="Xóa toàn bộ phiếu đã nạp trong phiên này">🗑 Xóa dữ liệu</button>' +
-      '<input type="file" id="jsonFileInput" accept=".json,application/json" class="hidden">' +
-      '<form id="ccFileForm" class="hidden"><input type="file" id="ccFileInput" name="ccFile" accept=".xlsx,.csv,.json"></form>' +
-      '<span class="small muted" style="flex-basis:100%">Hỗ trợ Excel (.xlsx), CSV và JSON - nạp được nhiều file, dữ liệu tự gộp theo mã phiếu (khử trùng).</span>' +
     '</section>' +
     '<div id="reportBody"></div>';
 }
@@ -909,22 +898,7 @@ function renderReport() {
   $('#monthSelect').addEventListener('change', function (event) { state.filters.month = event.target.value; renderReportBody(); });
   $('#typeSelect').addEventListener('change', function (event) { state.filters.type = event.target.value; renderReportBody(); });
   $('#slaSelect').addEventListener('change', function (event) { state.filters.sla = event.target.value; renderReportBody(); });
-  $('#loadCcBtn').addEventListener('click', function () { $('#ccFileInput').click(); });
-  $('#bookmarkletBtn').addEventListener('click', openBookmarkletDialog);
-  $('#driveLoadQuick').addEventListener('click', function () {
-    const year = $('#driveYearQuick') ? $('#driveYearQuick').value : '';
-    if (!year) { toast('Chưa có dữ liệu năm nào trên Firebase.', 'warn'); return; }
-    loadDriveYear(year);
   });
-  $('#driveSaveQuick').addEventListener('click', saveDriveData);
-  $('#clearDataBtn').addEventListener('click', function () {
-    state.data = null;
-    renderReportBody();
-    updateActionButtons();
-    toast('Đã xóa dữ liệu đã nạp.', 'ok');
-  });
-  $('#jsonFileInput').addEventListener('change', importJsonFile);
-  $('#ccFileInput').addEventListener('change', importCcFile);
   $('#exportCsvBtn').addEventListener('click', exportCsv);
   $('#exportJsonBtn').addEventListener('click', exportJson);
   $('#exportReportBtn').addEventListener('click', openExportDialog);
@@ -1387,10 +1361,10 @@ async function importCcFile(event) {
     const incoming = (result.tickets || []).map(normalizeTicket).filter(Boolean);
     const merged = mergeTickets(previous, incoming);
     state.data = { loadedAt: new Date().toISOString(), source: 'cc-export', tickets: merged.tickets };
-    state.filters.month = 'all';
+    state.filters.month = latestMonthOfData();
     state.filters.type = 'all';
     const monthSelect = $('#monthSelect');
-    if (monthSelect) monthSelect.innerHTML = monthOptions('all');
+    if (monthSelect) monthSelect.innerHTML = monthOptions(state.filters.month);
     const typeSelect = $('#typeSelect');
     if (typeSelect) typeSelect.innerHTML = typeOptionsHtml();
     toast('Đã gộp ' + incoming.length + ' phiếu từ file CC (' + merged.added + ' phiếu mới) · tổng ' + merged.tickets.length + ' phiếu.', 'ok');
@@ -1424,10 +1398,10 @@ async function importJsonData(file) {
     if (parsed.overrides && typeof parsed.overrides === 'object') saveOverrides(parsed.overrides);
     if (parsed.settings && typeof parsed.settings === 'object') saveSettings(parsed.settings);
     if (Array.isArray(parsed.sourceGroups) && parsed.sourceGroups.length) saveSourceGroups(parsed.sourceGroups);
-    state.filters.month = 'all';
+    state.filters.month = latestMonthOfData();
     state.filters.type = 'all';
     const monthSelect = $('#monthSelect');
-    if (monthSelect) monthSelect.innerHTML = monthOptions('all');
+    if (monthSelect) monthSelect.innerHTML = monthOptions(state.filters.month);
     const typeSelect = $('#typeSelect');
     if (typeSelect) typeSelect.innerHTML = typeOptionsHtml();
     toast('Đã gộp ' + incoming.length + ' phiếu từ JSON (' + merged.added + ' phiếu mới) · tổng ' + merged.tickets.length + ' phiếu.', 'ok');
@@ -1702,10 +1676,10 @@ function loadDriveYear(year) {
     const incoming = (payload.tickets || []).map(normalizeTicket).filter(Boolean);
     const merged = mergeTickets(state.data ? state.data.tickets : [], incoming);
     state.data = { loadedAt: new Date().toISOString(), source: 'drive', tickets: merged.tickets };
-    state.filters.month = 'all';
+    state.filters.month = latestMonthOfData();
     state.filters.type = 'all';
     const monthSelect = $('#monthSelect');
-    if (monthSelect) monthSelect.innerHTML = monthOptions('all');
+    if (monthSelect) monthSelect.innerHTML = monthOptions(state.filters.month);
     const typeSelect = $('#typeSelect');
     if (typeSelect) typeSelect.innerHTML = typeOptionsHtml();
     renderReportBody();
