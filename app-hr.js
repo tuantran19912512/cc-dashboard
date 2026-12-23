@@ -1233,13 +1233,23 @@ function hrAutoSchedule() {
         // Quản lý/trưởng bộ phận: không áp quy tắc của nhân viên.
         // Ngày thường: full CS. T7/CN: tùy biến (giữ nguyên nếu đã có, không tự xếp).
         const dowManager = new Date(date + 'T00:00:00').getDay();
-        if (dowManager === 0 || dowManager === 6) {
-          const ccRef = workShifts.filter(function (shift) { return normVi(shift.short || shift.name).replace(/\s+/g, '') === 'cc'; })[0];
-          if (ccRef && HR_SCHEDULE_DRAFT[date][emp.id] === ccRef.id) {
-            const csRef = workShifts.filter(function (shift) { return normVi(shift.short || shift.name).replace(/\s+/g, '') === 'cs'; })[0];
-            HR_SCHEDULE_DRAFT[date][emp.id] = csRef ? csRef.id : '';
+        const csRefManager = workShifts.filter(function (shift) { return normVi(shift.short || shift.name).replace(/\s+/g, '') === 'cs'; })[0];
+        if (dowManager === 0) {
+          // Chủ nhật: quản lý luôn OFF.
+          HR_SCHEDULE_DRAFT[date][emp.id] = offShift ? offShift.id : '';
+          return;
+        }
+        if (dowManager === 6) {
+          // Thứ 7: một tuần đi làm, một tuần OFF xen kẽ.
+          const saturday = new Date(date + 'T00:00:00');
+          const weekMonday = new Date(saturday.getTime());
+          weekMonday.setDate(weekMonday.getDate() - ((weekMonday.getDay() + 6) % 7));
+          const weekNumber = Math.floor(weekMonday.getTime() / (7 * 86400000));
+          if (weekNumber % 2 === 1) {
+            HR_SCHEDULE_DRAFT[date][emp.id] = offShift ? offShift.id : '';
+            return;
           }
-          if (!HR_SCHEDULE_DRAFT[date][emp.id]) HR_SCHEDULE_DRAFT[date][emp.id] = '';
+          HR_SCHEDULE_DRAFT[date][emp.id] = csRefManager ? csRefManager.id : '';
           return;
         }
         const morningShift = workShifts.filter(function (shift) { return normVi(shift.short || shift.name).replace(/\s+/g, '').indexOf('cs') === 0; })[0];
