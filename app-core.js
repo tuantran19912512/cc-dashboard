@@ -21,6 +21,7 @@
     view: 'login',
     page: 'home',
     previewAsStaff: false,
+    ticketDataYear: '',
     filters: { month: 'all', type: 'all', sla: 'all' },
     cmp: { a: '', b: '' },
     data: null,
@@ -159,6 +160,8 @@
     chain.then(function () {
       toast('Đã lưu dữ liệu từ CC: ' + results.map(function (r) { return r.year + ' (' + r.count + ' phiếu)'; }).join(', '), 'ok');
       refreshDriveYearOptions();
+      if (results.length) { state.filters.month = results[0].year; state.ticketDataYear = results[0].year; }
+      if (state.page === 'ticket-data' || state.page === 'ticket') renderReport();
       INGEST_BUFFER = [];
     }).catch(function (err) {
       toast('Lỗi lưu dữ liệu từ CC: ' + err.message, 'error');

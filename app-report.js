@@ -658,16 +658,56 @@ function radarChartSvg(items, color) {
 function ticketDataPageHtml() {
   return '<div class="page-head"><div><span class="eyebrow">Ticket</span>' +
       '<h1>Danh sách phiếu</h1>' +
-      '<p class="muted small" style="margin:0">Toàn bộ dữ liệu CC đã nạp trong phiên - 50 phiếu/trang.</p></div></div>' +
+      '<p class="muted small" style="margin:0">Chọn năm để xem danh sách ticket - các chức năng thống kê dựa vào danh sách này (50 phiếu/trang).</p></div>' +
+      '<div class="page-head-actions">' +
+        '<div class="filter-field"><label for="ticketDataYear">Năm dữ liệu</label>' +
+          '<select id="ticketDataYear" class="select" style="min-width:170px"><option value="">(chọn năm)</option></select></div>' +
+        '<button type="button" class="btn btn-primary" id="ticketDataYearLoad">📂 Tải năm</button>' +
+      '</div></div>' +
     '<div id="ticketDataBody"></div>';
 }
 function ticketDataPageBind() {
+  const yearSelect = document.getElementById('ticketDataYear');
+  function fillYearOptions() {
+    const years = {};
+    (DRIVE_YEARS_CACHE || []).forEach(function (item) { years[item.year] = true; });
+    ((state.data && state.data.tickets) || []).forEach(function (ticket) {
+      const year = String(ticket.resolvedAt || ticket.createdAt || '').slice(0, 4);
+      if (/^[0-9]{4}$/.test(year)) years[year] = true;
+    });
+    const list = Object.keys(years).sort().reverse();
+    if (!state.ticketDataYear) state.ticketDataYear = list[0] || '';
+    yearSelect.innerHTML = (list.length ? list : ['']).map(function (year) {
+      return '<option value="' + esc(year) + '"' + (year === String(state.ticketDataYear) ? ' selected' : '') + '>' + (year ? 'Năm ' + esc(year) : '(chưa có dữ liệu)') + '</option>';
+    }).join('');
+  }
+  listDataYears().then(function (files) { DRIVE_YEARS_CACHE = files || []; fillYearOptions(); }).catch(fillYearOptions);
+  fillYearOptions();
+  if (yearSelect) {
+    yearSelect.addEventListener('change', function () {
+      state.ticketDataYear = yearSelect.value;
+      state.filters.month = yearSelect.value || 'all';
+      renderTicketDataTable();
+    });
+  }
+  const loadBtn = document.getElementById('ticketDataYearLoad');
+  if (loadBtn) loadBtn.addEventListener('click', function () {
+    const year = yearSelect ? yearSelect.value : '';
+    if (!year) { toast('Chưa có dữ liệu năm nào.', 'warn'); return; }
+    state.ticketDataYear = year;
+    state.filters.month = year;
+    loadDriveYear(year);
+  });
   renderTicketDataTable();
 }
 function renderTicketDataTable() {
   const body = document.getElementById('ticketDataBody');
   if (!body) return;
-  const tickets = (state.data ? state.data.tickets : []).slice().sort(function (a, b) {
+  const yearFilter = String(state.ticketDataYear || '');
+  const tickets = (state.data ? state.data.tickets : []).filter(function (ticket) {
+    if (!yearFilter) return true;
+    return String(ticket.resolvedAt || ticket.createdAt || '').slice(0, 4) === yearFilter;
+  }).sort(function (a, b) {
     return String(b.resolvedAt || b.createdAt || '').localeCompare(String(a.resolvedAt || a.createdAt || ''));
   });
   const PAGE = 50;
