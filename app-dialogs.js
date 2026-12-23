@@ -727,9 +727,7 @@ function pvCcExport() {
   if (window.__pvCcExportBusy) { alert('Đang chạy rồi, đợi chút nhé.'); return; }
   window.__pvCcExportBusy = true;
   var ingestWin = null;
-  try { ingestWin = window.open('https://tuantran19912512.github.io/cc-dashboard/ingest.html', 'ccIngest'); } catch (e) { ingestWin = null; }
-  // Tab cũ có thể còn mở - buộc nạp lại trang nhận dữ liệu mới nhất.
-  try { if (ingestWin) ingestWin.location.href = 'https://tuantran19912512.github.io/cc-dashboard/ingest.html?v=' + Date.now(); } catch (e) {}
+  try { ingestWin = window.open('https://tuantran19912512.github.io/cc-dashboard/', 'ccDashboard'); } catch (e) { ingestWin = null; }
   var overlay = document.createElement('div');
   overlay.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:999999;background:#0f172a;color:#fff;padding:12px 16px;border-radius:10px;font:13px/1.5 Arial;box-shadow:0 8px 24px rgba(0,0,0,.35);max-width:360px';
   overlay.textContent = 'PV CC Export: đang chờ lệnh tìm kiếm...';

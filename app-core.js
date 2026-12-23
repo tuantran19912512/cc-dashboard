@@ -139,6 +139,43 @@
     state.data = null;
   }
 
+  // Nhận dữ liệu phiếu do bookmarklet (trang CC) gửi sang chính dashboard.
+  let INGEST_BUFFER = [];
+  let INGEST_SAVING = false;
+  function saveIngestBuffer() {
+    if (INGEST_SAVING) return;
+    INGEST_SAVING = true;
+    const byYear = {};
+    INGEST_BUFFER.forEach(function (ticket) {
+      const year = String(ticket.resolvedAt || ticket.createdAt || '').slice(0, 4);
+      if (/^[0-9]{4}$/.test(year)) (byYear[year] = byYear[year] || []).push(ticket);
+    });
+    const years = Object.keys(byYear).sort();
+    const results = [];
+    let chain = Promise.resolve();
+    years.forEach(function (year) {
+      chain = chain.then(function () { return saveYearData(year, byYear[year], null).then(function (result) { results.push(result); }); });
+    });
+    chain.then(function () {
+      toast('Đã lưu dữ liệu từ CC: ' + results.map(function (r) { return r.year + ' (' + r.count + ' phiếu)'; }).join(', '), 'ok');
+      refreshDriveYearOptions();
+      INGEST_BUFFER = [];
+    }).catch(function (err) {
+      toast('Lỗi lưu dữ liệu từ CC: ' + err.message, 'error');
+    }).then(function () { INGEST_SAVING = false; });
+  }
+  function handleCcMessage(event) {
+    if (event.origin !== 'https://cc.phongvu.vn') return;
+    const data = event.data || {};
+    if (data.type === 'pv-ping') {
+      if (event.source) event.source.postMessage({ type: 'pv-ready' }, 'https://cc.phongvu.vn');
+      return;
+    }
+    if (data.type !== 'pv-data') return;
+    if (Array.isArray(data.tickets)) INGEST_BUFFER = INGEST_BUFFER.concat(data.tickets);
+    if (data.total) toast('Đã nhận ' + INGEST_BUFFER.length.toLocaleString('vi-VN') + ' / ' + Number(data.total).toLocaleString('vi-VN') + ' phiếu từ CC...', 'ok', 2500);
+    if (data.done) saveIngestBuffer();
+  }
   function init() {
     window.addEventListener('error', function (event) {
       try { document.body.setAttribute('data-last-error', String(event.message) + ' @' + event.lineno); } catch (e) {}
@@ -161,6 +198,7 @@
         renderReportBody();
       }
     });
+    window.addEventListener('message', handleCcMessage);
     renderBoot();
     auth.onAuthStateChanged(function (user) {
       if (!user) { state.session = null; renderLogin(); return; }
