@@ -347,8 +347,6 @@
       { label: '📋 Danh sách phiếu', action: 'page', target: 'ticket-data' },
       { label: '⬇ Nhập file CC (Excel/CSV/JSON)', action: 'cc' },
       { label: '⚡ Bookmarklet CC', action: 'bookmarklet' },
-      { label: '📂 Tải năm từ Firebase', action: 'driveLoad' },
-      { label: '💾 Lưu năm lên Firebase', action: 'driveSave' }
     ];
     if (hasData) {
       ticketItems.push({ subtitle: 'Báo cáo' },
@@ -424,7 +422,14 @@
       return;
     }
     const actions = {
-      cc: function () { const input = $('#ccFileInput'); if (input) input.click(); },
+      cc: function () {
+        if (!$('#ccFileInput')) {
+          setPage('ticket-load');
+          setTimeout(function () { const input = $('#ccFileInput'); if (input) input.click(); }, 350);
+          return;
+        }
+        $('#ccFileInput').click();
+      },
       bookmarklet: openBookmarkletDialog,
       driveLoad: function () { const year = $('#driveYearQuick') ? $('#driveYearQuick').value : ''; if (year) loadDriveYear(year); else toast('Chưa có dữ liệu năm nào trên Firebase.', 'warn'); },
       driveSave: saveDriveData,
