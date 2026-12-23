@@ -273,16 +273,19 @@
       { title: 'Quản trị', key: 'admin', perm: 'menu_admin', items: (session.role === 'admin' ? [
         { label: '🔐 Người dùng truy cập', action: 'page', target: 'admin-users' }
       ] : []) },
-      { title: 'Thống kê phiếu xử lý kỹ thuật online', key: 'ticket', perm: 'menu_ticket', items: [
+      { title: 'Thống kê phiếu KT online', key: 'ticket', perm: 'menu_ticket', items: [
+        { subtitle: 'Báo cáo' },
         { label: '📊 Báo cáo ticket', action: 'page', target: 'ticket' },
         { label: '⏰ Phiếu trễ', action: 'scroll', target: 'late' },
         { label: '⚠️ Lỗi nghiệp vụ', action: 'scroll', target: 'errors' },
         { label: '🏆 Tính thưởng', action: 'scroll', target: 'bonus' },
         { label: '📈 So sánh 2 tháng', action: 'scroll', target: 'compare' },
+        { subtitle: 'Dữ liệu' },
         { label: '⬇ Nhập file CC (Excel/CSV/JSON)', action: 'cc' },
         { label: '⚡ Bookmarklet CC', action: 'bookmarklet' },
         { label: '📂 Tải năm từ Firebase', action: 'driveLoad' },
         { label: '💾 Lưu năm lên Firebase', action: 'driveSave' },
+        { subtitle: 'Cấu hình' },
         { label: '🔑 Từ khóa mở phiếu', action: 'kwOpen' },
         { label: '🔑 Từ khóa đóng phiếu', action: 'kwClose' },
         { label: '👥 Nhân viên team', action: 'employees' },
@@ -299,6 +302,7 @@
           '<button type="button" class="side-nav-title side-nav-group-title" data-nav-group="' + esc(key) + '" data-group-title="' + esc(group.title) + '">' + (key ? (open ? '▾ ' : '▸ ') : '') + esc(group.title) + '</button>' +
           '<div class="side-nav-items"' + (key && !open ? ' style="display:none"' : '') + '>' +
           group.items.map(function (item) {
+            if (item.subtitle) return '<div class="side-nav-subtitle">' + esc(item.subtitle) + '</div>';
             return '<button type="button" class="side-nav-item" data-nav-action="' + esc(item.action) + '"' + (item.target ? ' data-nav-target="' + esc(item.target) + '"' : '') + '>' + esc(item.label) + '</button>';
           }).join('') + '</div></div>';
       }).join('');

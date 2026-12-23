@@ -249,3 +249,6 @@ tr.hover-row > td:first-child { background: #eef2ff; color: #1d4ed8; }
 /* Nhóm menu có thể đóng/mở */
 .side-nav-group-title { display: block; width: 100%; text-align: left; border: 0; background: transparent; cursor: pointer; }
 .side-nav-group-title:hover { color: #1d4ed8; }
+
+/* Tiêu đề phụ trong nhóm menu */
+.side-nav-subtitle { font-size: 10px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #94a3b8; padding: 8px 10px 2px; }
