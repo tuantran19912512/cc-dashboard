@@ -783,6 +783,7 @@ function hrSchedulePageHtml() {
     '<div class="table-scroll" id="hrSchedGrid"><p class="muted small">Đang tải...</p></div>' +
     '<div id="hrSchedSummary" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px"></div>' +
     '<div id="hrSchedStats" style="margin-top:12px"></div>' +
+    '<div id="hrSchedHistory"></div>' +
   '</div>';
 }
 
@@ -798,6 +799,55 @@ function hrPeriodDates(month) {
   return out;
 }
 
+let HR_SCHEDULE_HISTORY = [];
+function hrCurrentPeriodMonth() {
+  const range = hrPeriodRange(new Date(), HR_WORK_PERIOD.startDay || 1);
+  return range.from.getFullYear() + '-' + ('0' + (range.from.getMonth() + 1)).slice(-2);
+}
+function hrLoadScheduleHistory() {
+  return db.collection('scheduleHistory').get().then(function (snap) {
+    HR_SCHEDULE_HISTORY = [];
+    snap.forEach(function (docItem) { HR_SCHEDULE_HISTORY.push(Object.assign({ id: docItem.id }, docItem.data())); });
+    HR_SCHEDULE_HISTORY.sort(function (a, b) { return String(b.month || '').localeCompare(String(a.month || '')); });
+    return HR_SCHEDULE_HISTORY;
+  }).catch(function () { HR_SCHEDULE_HISTORY = []; return HR_SCHEDULE_HISTORY; });
+}
+function hrRenderScheduleHistory() {
+  const container = document.getElementById('hrSchedHistory');
+  if (!container) return;
+  const currentMonth = hrCurrentPeriodMonth();
+  const list = canManageSchedule() ? HR_SCHEDULE_HISTORY : HR_SCHEDULE_HISTORY.filter(function (item) { return item.month === currentMonth; });
+  container.innerHTML = '<h4 style="margin:12px 0 6px">Lịch đã lưu</h4>' +
+    (list.length ? list.map(function (item) {
+      return '<div style="display:flex;gap:8px;align-items:center;border-bottom:1px solid #e2e8f0;padding:5px 0">' +
+        '<span class="chip">' + esc(item.label || item.month) + '</span>' +
+        '<span class="small muted">lưu ' + esc(String(item.savedAt || '').slice(0, 16).replace('T', ' ')) + (item.savedBy ? ' · ' + esc(item.savedBy) : '') + '</span>' +
+        (canManageSchedule() ? '<button type="button" class="btn btn-ghost btn-sm" data-history-view="' + esc(item.month) + '">Xem</button>' : '') +
+      '</div>';
+    }).join('') : '<p class="muted small" style="margin:0">Chưa có lịch nào được lưu.</p>');
+  container.querySelectorAll('[data-history-view]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const item = HR_SCHEDULE_HISTORY.filter(function (x) { return x.month === btn.getAttribute('data-history-view'); })[0];
+      if (!item) return;
+      HR_SCHEDULE_MONTH = item.month;
+      const monthInput = document.getElementById('hrSchedMonth');
+      if (monthInput) monthInput.value = item.month;
+      HR_SCHEDULE_DRAFT = JSON.parse(JSON.stringify(item.assign || {}));
+      hrRenderScheduleGrid();
+      toast('Đang xem bản đã lưu của ' + (item.label || item.month) + '.', 'ok');
+    });
+  });
+}
+function hrSaveScheduleSnapshot() {
+  const month = HR_SCHEDULE_MONTH;
+  const snapshot = {};
+  hrPeriodDates(month).forEach(function (date) { snapshot[date] = HR_SCHEDULE_DRAFT[date] || {}; });
+  const label = 'Lịch làm việc Tháng ' + Number(month.slice(5)) + '/' + month.slice(0, 4);
+  return db.collection('scheduleHistory').doc(month).set({
+    month: month, label: label, savedAt: new Date().toISOString(),
+    savedBy: (state.session || {}).email || '', assign: snapshot
+  }).then(function () { return hrLoadScheduleHistory(); }).then(hrRenderScheduleHistory);
+}
 function hrLoadSchedule(month) {
   return Promise.all([hrLoadEmployees(), hrLoadShifts(), hrLoadHolidays(), hrLoadShiftRules(), db.collection('config').doc('scheduleSettings').get()]).then(function (results) {
     // Tính khoảng ngày SAU khi đã nạp cấu hình kỳ công (startDay).
@@ -1094,8 +1144,8 @@ function hrSaveSchedule() {
   chain.then(function () {
     HR_SCHEDULE_CHANGED = {};
     toast('Đã lưu lịch ' + dates.length + ' ngày.', 'ok');
-    return hrLoadSchedule(HR_SCHEDULE_MONTH);
-  }).then(hrRenderScheduleGrid).catch(function (err) { toast(err.message, 'error'); });
+    return hrSaveScheduleSnapshot();
+  }).then(function () { return hrLoadSchedule(HR_SCHEDULE_MONTH); }).then(hrRenderScheduleGrid).catch(function (err) { toast(err.message, 'error'); });
 }
 
 function hrAutoSchedule() {
@@ -1345,7 +1395,14 @@ function hrAutoSchedule() {
 }function hrBindSchedulePage() {
   const monthInput = document.getElementById('hrSchedMonth');
   if (!monthInput) return;
+  if (!canManageSchedule()) {
+    // Nhân viên chỉ xem lịch của tháng hiện tại.
+    HR_SCHEDULE_MONTH = hrCurrentPeriodMonth();
+    monthInput.value = HR_SCHEDULE_MONTH;
+    monthInput.disabled = true;
+  }
   hrLoadSchedule(HR_SCHEDULE_MONTH).then(hrRenderScheduleGrid);
+  hrLoadScheduleHistory().then(hrRenderScheduleHistory);
   monthInput.addEventListener('change', function () {
     HR_SCHEDULE_MONTH = monthInput.value;
     hrLoadSchedule(HR_SCHEDULE_MONTH).then(hrRenderScheduleGrid);
