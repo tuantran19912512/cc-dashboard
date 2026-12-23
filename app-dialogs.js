@@ -864,7 +864,7 @@ function pvCcExport() {
       var payload = { month: month, type: 'all', exportedAt: new Date().toISOString(), source: 'cc-api', tickets: tickets };
       var savedToApp = false;
       try {
-        var target = window.open('https://tuantran19912512.github.io/cc-report/ingest.html', 'ccIngest');
+        var target = window.open('https://tuantran19912512.github.io/cc-dashboard/ingest.html', 'ccIngest');
         if (target) {
           say('đang chờ trang lưu dữ liệu sẵn sàng...');
           await new Promise(function (resolve, reject) {
