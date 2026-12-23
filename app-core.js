@@ -112,7 +112,7 @@
     const users = state.users || [];
     const entry = users.filter(function (item) { return String(item.email || '').toLowerCase() === email; })[0];
     const isOwner = email === OWNER_EMAIL;
-    const accessOk = isOwner || !users.length || (entry && entry.status !== 'off');
+    const accessOk = isOwner || (entry && entry.status !== 'off');
     let role = 'viewer';
     if (isOwner || (entry && entry.role === 'admin')) role = 'admin';
     else if (entry && entry.role === 'manager') role = 'manager';
@@ -209,7 +209,7 @@
               ? '<button type="button" class="btn btn-primary btn-block" id="loginSignIn">Đăng nhập bằng Google</button>'
               : allowed
                 ? '<button type="button" class="btn btn-primary btn-block" id="loginContinue">Tiếp tục vào báo cáo</button>'
-                : '<div class="error-box">' + (session.domainOk === false ? 'Tài khoản này không thuộc tổ chức được phép truy cập.' : 'Tài khoản chưa được cấp quyền sử dụng báo cáo.') + '</div>' +
+                : '<div class="error-box">' + (session.domainOk === false ? 'Tài khoản này không thuộc tổ chức được phép truy cập.' : 'Tài khoản này không có quyền truy cập. Liên hệ quản trị viên để được cấp quyền.') + '</div>' +
                   '<button type="button" class="btn btn-secondary btn-block" id="loginSwitch">Đổi tài khoản Google</button>') +
             '<div class="login-note">Chỉ tài khoản <strong>@phongvu-care.vn hoặc @phongvu.vn</strong> được phép truy cập.</div>' +
           '</div>' +
@@ -220,10 +220,53 @@
     else $('#loginSwitch').addEventListener('click', signOutGoogle);
   }
 
+  // Ai đang truy cập trang: ghi nhịp tim vào Firestore, hiện danh sách người xem gần đây.
+  let PRESENCE_TIMER = null;
+  function touchPresence() {
+    const session = state.session || {};
+    if (!session.email || !session.allowed) return;
+    db.collection('presence').doc(session.email).set({
+      email: session.email,
+      name: session.displayName || session.email,
+      lastSeen: new Date().toISOString()
+    }, { merge: true }).catch(function () {});
+  }
+  function loadPresence() {
+    const cutoff = Date.now() - 3 * 60 * 1000;
+    db.collection('presence').get().then(function (snap) {
+      const list = [];
+      snap.forEach(function (docItem) {
+        const value = docItem.data() || {};
+        const seen = new Date(value.lastSeen || 0).getTime();
+        if (seen >= cutoff) list.push({ email: value.email || docItem.id, name: value.name || '', lastSeen: seen });
+      });
+      list.sort(function (a, b) { return b.lastSeen - a.lastSeen; });
+      renderPresence(list);
+    }).catch(function () {});
+  }
+  function renderPresence(list) {
+    const chip = $('#presenceChip');
+    if (!chip) return;
+    if (!list || !list.length) { chip.style.display = 'none'; return; }
+    chip.style.display = '';
+    const names = list.map(function (item) { return item.name || item.email; });
+    chip.textContent = '👀 ' + names.slice(0, 2).join(', ') + (names.length > 2 ? ' +' + (names.length - 2) : '');
+    chip.title = list.map(function (item) {
+      const minutesAgo = Math.max(0, Math.round((Date.now() - item.lastSeen) / 60000));
+      return item.email + ' - ' + (minutesAgo <= 0 ? 'vừa truy cập' : minutesAgo + ' phút trước');
+    }).join('\n');
+  }
+  function startPresence() {
+    if (PRESENCE_TIMER) return;
+    touchPresence();
+    loadPresence();
+    PRESENCE_TIMER = setInterval(function () { touchPresence(); loadPresence(); }, 60000);
+  }
   function enterReport() {
     state.view = 'report';
     renderReport();
     syncConfigFromServer();
+    startPresence();
   }
 
   // =====================================================================

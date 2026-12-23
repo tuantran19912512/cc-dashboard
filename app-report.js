@@ -843,6 +843,7 @@ function renderReport() {
         '<span class="user-chip"><span class="avatar">' + esc(initials(session.displayName || session.email)) + '</span>' +
           '<span>' + esc(session.email || 'Khách') + '</span></span>' +
         '<button type="button" class="btn btn-ghost btn-sm" id="previewStaffBtn">' + (state.previewAsStaff ? '↩ Thoát xem nhân viên' : '👁 Xem như nhân viên') + '</button>' +
+        '<span class="chip" id="presenceChip" style="display:none"></span>' +
         '<button type="button" class="btn btn-ghost btn-sm" id="logoutBtn">Đổi tài khoản</button>' +
       '</div>' +
     '</div></header>' +
