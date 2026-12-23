@@ -341,6 +341,30 @@
     document.body.classList.toggle('nav-collapsed', !NAV_OPEN);
   }
   function sideNavHtml(session) {
+    const hasData = !!(state.data && state.data.tickets && state.data.tickets.length);
+    const ticketItems = [
+      { subtitle: 'Dữ liệu' },
+      { label: '📋 Danh sách phiếu', action: 'page', target: 'ticket-data' },
+      { label: '⬇ Nhập file CC (Excel/CSV/JSON)', action: 'cc' },
+      { label: '⚡ Bookmarklet CC', action: 'bookmarklet' },
+      { label: '📂 Tải năm từ Firebase', action: 'driveLoad' },
+      { label: '💾 Lưu năm lên Firebase', action: 'driveSave' }
+    ];
+    if (hasData) {
+      ticketItems.push({ subtitle: 'Báo cáo' },
+        { label: '📊 Báo cáo ticket', action: 'page', target: 'ticket' },
+        { label: '⏰ Phiếu trễ', action: 'scroll', target: 'late' },
+        { label: '⚠️ Lỗi nghiệp vụ', action: 'scroll', target: 'errors' },
+        { label: '🏆 Tính thưởng', action: 'scroll', target: 'bonus' },
+        { label: '📈 So sánh 2 tháng', action: 'scroll', target: 'compare' });
+    }
+    ticketItems.push({ subtitle: 'Cấu hình' },
+      { label: '🔑 Từ khóa mở phiếu', action: 'kwOpen' },
+      { label: '🔑 Từ khóa đóng phiếu', action: 'kwClose' },
+      { label: '🏷 Nguồn nhận', action: 'sources' },
+      { label: '⚙ Công cụ báo cáo', action: 'settings' },
+      { label: '🖨 Xuất báo cáo (PDF/XLS/JPEG)', action: 'exportReport' });
+
     const groups = [
       { title: 'Tổng quan', key: 'home', items: [ { label: '🏠 Trang chủ', action: 'page', target: 'home' } ] },
       { title: 'Quản lý nhân sự', key: 'hr', perm: 'menu_hr', items: (canManageSchedule() ? [
@@ -360,26 +384,7 @@
       { title: 'Quản trị', key: 'admin', perm: 'menu_admin', items: (session.role === 'admin' ? [
         { label: '🔐 Người dùng truy cập', action: 'page', target: 'admin-users' }
       ] : []) },
-      { title: 'Thống kê phiếu KT online', key: 'ticket', perm: 'menu_ticket', items: [
-        { subtitle: 'Báo cáo' },
-        { label: '📊 Báo cáo ticket', action: 'page', target: 'ticket' },
-        { label: '⏰ Phiếu trễ', action: 'scroll', target: 'late' },
-        { label: '⚠️ Lỗi nghiệp vụ', action: 'scroll', target: 'errors' },
-        { label: '🏆 Tính thưởng', action: 'scroll', target: 'bonus' },
-        { label: '📈 So sánh 2 tháng', action: 'scroll', target: 'compare' },
-        { subtitle: 'Dữ liệu' },
-        { label: '📋 Danh sách phiếu', action: 'page', target: 'ticket-data' },
-        { label: '⬇ Nhập file CC (Excel/CSV/JSON)', action: 'cc' },
-        { label: '⚡ Bookmarklet CC', action: 'bookmarklet' },
-        { label: '📂 Tải năm từ Firebase', action: 'driveLoad' },
-        { label: '💾 Lưu năm lên Firebase', action: 'driveSave' },
-        { subtitle: 'Cấu hình' },
-        { label: '🔑 Từ khóa mở phiếu', action: 'kwOpen' },
-        { label: '🔑 Từ khóa đóng phiếu', action: 'kwClose' },
-        { label: '🏷 Nguồn nhận', action: 'sources' },
-        { label: '⚙ Công cụ báo cáo', action: 'settings' },
-        { label: '🖨 Xuất báo cáo (PDF/XLS/JPEG)', action: 'exportReport' }
-      ] }
+      { title: 'Thống kê phiếu KT online', key: 'ticket', perm: 'menu_ticket', items: ticketItems }
     ];
     return '<button type="button" class="side-nav-item side-nav-toggle" id="navToggle">☰ Ẩn bảng điều khiển</button>' +
       groups.filter(function (group) { return group.items.length && (!group.perm || canPermission(group.perm)); }).map(function (group) {
@@ -394,6 +399,7 @@
           }).join('') + '</div></div>';
       }).join('');
   }
+
   function scrollToSection(key) {
     const body = $('#reportBody');
     if (!body) return;
