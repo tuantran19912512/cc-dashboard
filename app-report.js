@@ -218,6 +218,10 @@ function closeStatusOf(ticket) {
   return '(khác / không rõ)';
 }
 function teamNames() {
+  const hrActive = (typeof HR_EMPLOYEES !== 'undefined' ? HR_EMPLOYEES : [])
+    .filter(function (emp) { return emp.status !== 'inactive' && !emp.endDate; })
+    .map(function (emp) { return emp.name; }).filter(Boolean);
+  if (hrActive.length) return hrActive;
   return EMPLOYEES.filter(function (emp) { return !emp.endDate; }).map(function (emp) { return emp.name; }).filter(Boolean);
 }
 function inTeam(name) {
@@ -230,11 +234,16 @@ function inTeam(name) {
 function isManager(name) {
   const n = normVi(name);
   if (!n) return false;
-  return EMPLOYEES.some(function (emp) {
-    const en = normVi(emp.name);
-    if (!en || !(n === en || n.indexOf(en + ' ') === 0)) return false;
-    const pos = normVi(emp.position);
-    return pos.indexOf('quan ly') >= 0 || pos.indexOf('manager') >= 0;
+  const sources = [];
+  if (typeof HR_EMPLOYEES !== 'undefined') sources.push(HR_EMPLOYEES);
+  sources.push(EMPLOYEES);
+  return sources.some(function (list) {
+    return list.some(function (emp) {
+      const en = normVi(emp.name);
+      if (!en || !(n === en || n.indexOf(en + ' ') === 0)) return false;
+      const pos = normVi(emp.position);
+      return pos.indexOf('quan ly') >= 0 || pos.indexOf('manager') >= 0 || pos.indexOf('truong') >= 0 || pos.indexOf('leader') >= 0 || pos.indexOf('giam doc') >= 0;
+    });
   });
 }
 
