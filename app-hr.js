@@ -8,6 +8,7 @@ const HR_PAGE_TITLES = {
   'hr-leave': ['Xin nghỉ phép', 'Đăng ký và duyệt nghỉ phép'],
   'hr-shifts': ['Cài đặt ca làm việc', 'Khai báo các ca và khung giờ'],
   'hr-holidays': ['Cài đặt nghỉ phép / nghỉ lễ', 'Số ngày phép năm và các ngày lễ'],
+  'hr-rules': ['Quy tắc xếp lịch tự động', 'Tổng hợp mọi quy tắc đang áp dụng cho ⚡ Sắp tự động'],
   'ticket': ['Tổng hợp ticket hỗ trợ kỹ thuật', 'Chọn tháng/năm, loại phiếu rồi tải dữ liệu từ CC']
 };
 
@@ -37,6 +38,7 @@ function shiftWorkFactor(shift) {
   else if (page === 'hr-shifts') body = hrShiftsPageHtml();
   else if (page === 'hr-holidays') body = hrHolidaysPageHtml();
   else if (page === 'hr-schedule') body = hrSchedulePageHtml();
+  else if (page === 'hr-rules') body = '<div id="hrRulesBody" class="panel"><p class="muted small">Đang tải...</p></div>';
   else if (page === 'hr-swap') body = hrSwapPageHtml();
   else if (page === 'hr-leave') body = hrLeavePageHtml();
   else body = '<div class="panel empty-state"><span class="empty-icon">🗂</span><h3>Trang chưa có</h3><p class="small">Mục này sẽ được bổ sung ở bước sau.</p></div>';
@@ -49,6 +51,7 @@ function hrPageBind(page) {
   else if (page === 'hr-shifts') { hrLoadShifts().then(hrRenderShifts); hrBindShiftsPage(); }
   else if (page === 'hr-holidays') { hrLoadHolidays().then(hrRenderHolidays); hrBindHolidaysPage(); }
   else if (page === 'hr-schedule') { hrBindSchedulePage(); }
+  else if (page === 'hr-rules') { hrBindRulesPage(); }
   else if (page === 'hr-swap') { hrBindSwapPage(); }
   else if (page === 'hr-leave') { hrBindLeavePage(); }
 }
@@ -855,6 +858,74 @@ function hrSaveScheduleSnapshot() {
     month: month, label: label, savedAt: new Date().toISOString(),
     savedBy: (state.session || {}).email || '', assign: snapshot
   }).then(function () { return hrLoadScheduleHistory(); }).then(hrRenderScheduleHistory);
+}
+// =====================================================================
+// Trang quy tắc xếp lịch tự động (tổng hợp từ cấu hình hiện tại)
+// =====================================================================
+function hrBindRulesPage() {
+  Promise.all([hrLoadShifts(), hrLoadHolidays(), hrLoadEmployees(), hrLoadShiftRules(), db.collection('config').doc('scheduleSettings').get()]).then(function (results) {
+    const saved = results[4];
+    if (saved && saved.exists) HR_SCHEDULE_SETTINGS = Object.assign({}, HR_SCHEDULE_SETTINGS, saved.data());
+    hrRenderRulesPage();
+  }).catch(function (err) { toast(err.message, 'error'); });
+}
+function hrRenderRulesPage() {
+  const container = document.getElementById('hrRulesBody');
+  if (!container) return;
+  const settings = HR_SCHEDULE_SETTINGS || {};
+  const shiftName = function (id) { const shift = HR_SHIFTS.filter(function (x) { return x.id === id; })[0]; return shift ? (shift.short || shift.name) : id; };
+  const mainIds = Array.isArray(settings.autoShiftIds) && settings.autoShiftIds.length ? settings.autoShiftIds : HR_SHIFTS.filter(function (s) { return ['cs', 'hc', 'cc'].indexOf(normVi(s.short || s.name).replace(/\s+/g, '')) >= 0; }).map(function (s) { return s.id; });
+  const weekdayNames = { '1': 'T2', '2': 'T3', '3': 'T4', '4': 'T5', '5': 'T6', '6': 'T7', '0': 'CN' };
+  const weekdayText = Object.keys(settings.weekdayWorkers || {}).map(function (k) { return weekdayNames[k] + ': ' + settings.weekdayWorkers[k]; }).join(' · ') || 'không giới hạn';
+  const dailyText = Object.keys(settings.dailyCounts || {}).map(function (k) { return shiftName(k) + ': ' + settings.dailyCounts[k]; }).join(' · ') || 'không giới hạn (trừ giới hạn riêng của ca)';
+  const weeklyText = Object.keys(settings.weeklyShiftMax || {}).map(function (k) { return shiftName(k) + ': ' + settings.weeklyShiftMax[k] + '/người'; }).join(' · ') || 'không giới hạn';
+  const rulesText = HR_SHIFT_RULES.length ? HR_SHIFT_RULES.map(function (rule) {
+    return esc(rule.employeeName || rule.employeeId) + ' - ' + esc({ '0': 'CN', '1': 'T2', '2': 'T3', '3': 'T4', '4': 'T5', '5': 'T6', '6': 'T7' }[String(rule.dow)] || rule.dow) + ': cấm ' + esc((rule.forbidden || []).map(shiftName).join(', '));
+  }).join('<br>') : 'Chưa có ràng buộc riêng.';
+  const tetDays = HR_HOLIDAYS.filter(function (h) { return normVi(h.name || '').indexOf('tet nguyen dan') >= 0; }).map(function (h) { return h.date; });
+
+  function section(title, rows) {
+    return '<h4 style="margin:14px 0 6px">' + esc(title) + '</h4><ul style="margin:0;padding-left:20px;font-size:13px;line-height:1.7">' +
+      rows.map(function (row) { return '<li>' + row + '</li>'; }).join('') + '</ul>';
+  }
+
+  container.innerHTML =
+    '<div class="panel-head"><h3>Tổng hợp quy tắc cho ⚡ Sắp tự động</h3><span class="chip">' + esc(monthLabel(HR_SCHEDULE_MONTH)) + '</span></div>' +
+    section('Phạm vi & ngày', [
+      'Kỳ công: từ <b>ngày ' + esc(String(HR_WORK_PERIOD.startDay || 1)) + '</b> tháng này tới ngày ' + esc(String((HR_WORK_PERIOD.startDay || 1) - 1 || 'cuối tháng')) + ' tháng sau (chỉnh ở Cài đặt nghỉ phép / nghỉ lễ → Kỳ tính công).',
+      'Ngày Tết Nguyên đán: <b>nghỉ toàn bộ</b>, không xếp ca' + (tetDays.length ? ' (' + esc(tetDays.join(', ')) + ')' : ' (chưa khai báo ngày Tết)') + '.',
+      'Các ngày lễ khác (nghỉ lễ nhà nước): vẫn xếp ca bình thường vì có người đi làm.'
+    ]) +
+    section('Ca được dùng', [
+      'Chỉ xếp các ca: <b>' + esc(mainIds.map(shiftName).join(', ')) + '</b> và OFF (chỉnh ở ⚙ Quy tắc).',
+      'Ca nửa ngày (…/2), P, B, CĐ, KL không bị xếp tự động - chỉ chọn tay hoặc qua đơn nghỉ phép.'
+    ]) +
+    section('Giới hạn số người', [
+      'Số người làm mỗi ngày trong tuần: <b>' + esc(weekdayText) + '</b>.',
+      'Số người mỗi ca mỗi ngày: <b>' + esc(dailyText) + '</b> (ngoài ra từng ca còn giới hạn "Tối đa/ngày" ở Cài đặt ca, vd CC = 1).',
+      'Số ca tối đa mỗi người mỗi tuần: <b>' + esc(weeklyText) + '</b>.',
+      'Ai vượt giới hạn người/ngày → gán OFF.'
+    ]) +
+    section('Xoay ca & OFF', [
+      'Mỗi ngày một ca/người; ưu tiên <b>cùng ca 2 ngày liền</b> cho đỡ mệt.',
+      'Khi chọn ca: ưu tiên ca ít làm nhất với cá nhân → ca ít người trong ngày → ưu tiên tiếp nối ca hôm qua.',
+      'Mỗi người tối đa <b>1 ngày OFF/tuần</b> (trừ quản lý).',
+      'Thứ 6 & thứ 7: mỗi ngày <b>1 người OFF</b>, xoay vòng.',
+      'Chủ nhật: đúng <b>2 người trực: 1 CS + 1 CC</b> (không HC), còn lại OFF; người làm CC là người <b>ít CC nhất</b> trong tuần.',
+      'Sau khi sắp: nếu có người 3 CC và người 0 CC trong tuần → chuyển bớt 1 CC (trừ CN/ngày bị cấm).'
+    ]) +
+    section('Ràng buộc riêng theo nhân viên', [
+      rulesText,
+      'Đặt/sửa ở trang Sắp lịch → 🚫 Ràng buộc ca.'
+    ]) +
+    section('Quản lý / Trưởng bộ phận', [
+      'T2 - T6: <b>CS</b>. Chủ nhật: <b>OFF luôn</b>. Thứ 7: <b>một tuần đi làm, một tuần OFF xen kẽ</b>.',
+      'Không bao giờ xếp <b>CC</b>. Không bị áp các quy tắc của nhân viên (giới hạn ngày, OFF cuối tuần, CN 2 người...).'
+    ]) +
+    section('Lưu & phân quyền', [
+      '💾 Lưu lịch → lưu bản chụp "Lịch làm việc Tháng M" (xóa được trong mục Lịch đã lưu).',
+      'Nhân viên: chỉ xem lịch tháng hiện tại, gửi yêu cầu đổi ca / xin nghỉ phép. Quản lý: sửa lịch, duyệt yêu cầu.'
+    ]);
 }
 function hrLoadSchedule(month) {
   return Promise.all([hrLoadEmployees(), hrLoadShifts(), hrLoadHolidays(), hrLoadShiftRules(), db.collection('config').doc('scheduleSettings').get()]).then(function (results) {
