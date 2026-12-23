@@ -1056,6 +1056,13 @@ function contrastText(hex) {
       const empId = select.getAttribute('data-emp');
       if (!HR_SCHEDULE_DRAFT[date]) HR_SCHEDULE_DRAFT[date] = {};
       const dowSel = new Date(date + 'T00:00:00').getDay();
+      const selectedShift = HR_SHIFTS.filter(function (x) { return x.id === select.value; })[0];
+      const employeeOfCell = HR_EMPLOYEES.filter(function (x) { return x.id === empId; })[0];
+      if (employeeOfCell && hrIsManager(employeeOfCell) && selectedShift && normVi(selectedShift.short || selectedShift.name).replace(/\s+/g, '') === 'cc') {
+        toast('Quản lý không đi ca CC.', 'warn');
+        select.value = HR_SCHEDULE_DRAFT[date][empId] || '';
+        return;
+      }
       if (select.value && hrForbiddenShifts(empId, dowSel).indexOf(select.value) >= 0) {
         toast('Ca này đang bị ràng buộc cấm cho nhân viên vào thứ này.', 'warn');
       }
@@ -1227,6 +1234,11 @@ function hrAutoSchedule() {
         // Ngày thường: full CS. T7/CN: tùy biến (giữ nguyên nếu đã có, không tự xếp).
         const dowManager = new Date(date + 'T00:00:00').getDay();
         if (dowManager === 0 || dowManager === 6) {
+          const ccRef = workShifts.filter(function (shift) { return normVi(shift.short || shift.name).replace(/\s+/g, '') === 'cc'; })[0];
+          if (ccRef && HR_SCHEDULE_DRAFT[date][emp.id] === ccRef.id) {
+            const csRef = workShifts.filter(function (shift) { return normVi(shift.short || shift.name).replace(/\s+/g, '') === 'cs'; })[0];
+            HR_SCHEDULE_DRAFT[date][emp.id] = csRef ? csRef.id : '';
+          }
           if (!HR_SCHEDULE_DRAFT[date][emp.id]) HR_SCHEDULE_DRAFT[date][emp.id] = '';
           return;
         }
