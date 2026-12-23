@@ -146,6 +146,8 @@
     document.addEventListener('click', function (event) {
       const target = event.target;
       if (!target || !target.closest) return;
+      const groupBtn = target.closest('[data-nav-group]');
+      if (groupBtn) { toggleNavGroup(groupBtn.getAttribute('data-nav-group')); return; }
       const navBtn = target.closest('[data-nav-action]');
       if (navBtn) { handleNavAction(navBtn.getAttribute('data-nav-action'), navBtn.getAttribute('data-nav-target')); return; }
       if (target.id === 'navToggle' || target.id === 'navReopen') { toggleNav(); return; }
@@ -228,7 +230,18 @@
   // Bảng điều khiển trái
   // =====================================================================
   let NAV_OPEN = (function () { try { return localStorage.getItem('ccNavOpen_v2') !== '0'; } catch (e) { return true; } })();
-  function toggleNav() {
+  let NAV_GROUPS_OPEN = (function () { try { return JSON.parse(localStorage.getItem('ccNavGroups_v2') || '{}'); } catch (e) { return {}; } })();
+  function navGroupOpen(key) { return NAV_GROUPS_OPEN[key] === true; }
+  function toggleNavGroup(key) {
+    NAV_GROUPS_OPEN[key] = !navGroupOpen(key);
+    try { localStorage.setItem('ccNavGroups_v2', JSON.stringify(NAV_GROUPS_OPEN)); } catch (e) {}
+    const group = document.querySelector('[data-group-key="' + key + '"]');
+    if (!group) return;
+    const items = group.querySelector('.side-nav-items');
+    const title = group.querySelector('[data-nav-group]');
+    if (items) items.style.display = NAV_GROUPS_OPEN[key] ? '' : 'none';
+    if (title) title.textContent = (NAV_GROUPS_OPEN[key] ? '▾ ' : '▸ ') + title.getAttribute('data-group-title');
+  }  function toggleNav() {
     NAV_OPEN = !NAV_OPEN;
     try { localStorage.setItem('ccNavOpen_v2', NAV_OPEN ? '1' : '0'); } catch (e) {}
     const nav = $('#sideNav');
@@ -237,7 +250,7 @@
   }
   function sideNavHtml(session) {
     const groups = [
-      { title: 'Quản lý nhân sự', items: (canManageSchedule() ? [
+      { title: 'Quản lý nhân sự', key: 'hr', items: (canManageSchedule() ? [
         { label: '👥 Danh sách nhân viên', action: 'page', target: 'hr-employees' },
         { label: '🗓 Sắp lịch làm việc', action: 'page', target: 'hr-schedule' },
         { label: '🔁 Đổi ca', action: 'page', target: 'hr-swap' },
@@ -278,10 +291,14 @@
     ];
     return '<button type="button" class="side-nav-item side-nav-toggle" id="navToggle">☰ Ẩn bảng điều khiển</button>' +
       groups.filter(function (group) { return group.items.length; }).map(function (group) {
-        return '<div class="side-nav-group"><div class="side-nav-title">' + esc(group.title) + '</div>' +
+        const key = group.key || '';
+        const open = key ? navGroupOpen(key) : true;
+        return '<div class="side-nav-group" data-group-key="' + esc(key) + '">' +
+          '<button type="button" class="side-nav-title side-nav-group-title" data-nav-group="' + esc(key) + '" data-group-title="' + esc(group.title) + '">' + (key ? (open ? '▾ ' : '▸ ') : '') + esc(group.title) + '</button>' +
+          '<div class="side-nav-items"' + (key && !open ? ' style="display:none"' : '') + '>' +
           group.items.map(function (item) {
             return '<button type="button" class="side-nav-item" data-nav-action="' + esc(item.action) + '"' + (item.target ? ' data-nav-target="' + esc(item.target) + '"' : '') + '>' + esc(item.label) + '</button>';
-          }).join('') + '</div>';
+          }).join('') + '</div></div>';
       }).join('');
   }
   function scrollToSection(key) {

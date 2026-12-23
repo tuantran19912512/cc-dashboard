@@ -245,3 +245,7 @@ tr.hover-row > td:first-child { background: #eef2ff; color: #1d4ed8; }
 #hrSchedGrid .data-table thead th:first-child { z-index: 5; background: #e8eef6; }
 #hrSchedGrid tr.hover-row > td:first-child { background: #eef2ff; }
 #hrSchedGrid select.sched-cell { border: none !important; border-radius: 0; }
+
+/* Nhóm menu có thể đóng/mở */
+.side-nav-group-title { display: block; width: 100%; text-align: left; border: 0; background: transparent; cursor: pointer; }
+.side-nav-group-title:hover { color: #1d4ed8; }
