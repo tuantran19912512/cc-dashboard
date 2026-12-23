@@ -895,13 +895,12 @@ function renderReport() {
     const previewBtn = $('#previewStaffBtn');
     if (previewBtn) previewBtn.addEventListener('click', function () { state.previewAsStaff = !state.previewAsStaff; renderReport(); });
   if (state.page === 'ticket') {
-  $('#monthSelect').addEventListener('change', function (event) { state.filters.month = event.target.value; renderReportBody(); });
-  $('#typeSelect').addEventListener('change', function (event) { state.filters.type = event.target.value; renderReportBody(); });
-  $('#slaSelect').addEventListener('change', function (event) { state.filters.sla = event.target.value; renderReportBody(); });
-  });
-  $('#exportCsvBtn').addEventListener('click', exportCsv);
-  $('#exportJsonBtn').addEventListener('click', exportJson);
-  $('#exportReportBtn').addEventListener('click', openExportDialog);
+    $('#monthSelect').addEventListener('change', function (event) { state.filters.month = event.target.value; renderReportBody(); });
+    $('#typeSelect').addEventListener('change', function (event) { state.filters.type = event.target.value; renderReportBody(); });
+    $('#slaSelect').addEventListener('change', function (event) { state.filters.sla = event.target.value; renderReportBody(); });
+    $('#exportCsvBtn').addEventListener('click', exportCsv);
+    $('#exportJsonBtn').addEventListener('click', exportJson);
+    $('#exportReportBtn').addEventListener('click', openExportDialog);
   }
 
 
