@@ -1181,6 +1181,17 @@ function hrAutoSchedule() {
     const maxWorkersToday = (dowOfDay !== 0 && weekdayCfg !== undefined && weekdayCfg !== '') ? Number(weekdayCfg) : 0;
     let workersToday = 0;
     let sundayAssigned = 0;
+    let sundayCcEmpId = null;
+    if (dowOfDay === 0 && sundayWorkers[date]) {
+      const ccShiftRef = shiftPool.filter(function (shift) { return normVi(shift.short || shift.name).replace(/\s+/g, '') === 'cc'; })[0];
+      const pairIds = Object.keys(sundayWorkers[date]);
+      if (ccShiftRef && pairIds.length >= 2) {
+        pairIds.sort(function (a, b) {
+          return ((empWeekShift[a + '|' + weekKeyOf(date) + '|' + ccShiftRef.id] || 0) - (empWeekShift[b + '|' + weekKeyOf(date) + '|' + ccShiftRef.id] || 0));
+        });
+        sundayCcEmpId = pairIds[0];
+      }
+    }
     // Gán OFF nhưng mỗi người tối đa 1 OFF/tuần - nếu đã OFF thì xếp ca làm thay thế.
     function assignOffOrWork(emp) {
       const key = emp.id + '|' + weekKeyOf(date);
@@ -1228,13 +1239,15 @@ function hrAutoSchedule() {
         if (sundayWorkers[date] && sundayWorkers[date][emp.id]) {
           const csShift = shiftPool.filter(function (shift) { return normVi(shift.short || shift.name).replace(/\s+/g, '') === 'cs'; })[0];
           const ccShift = shiftPool.filter(function (shift) { return normVi(shift.short || shift.name).replace(/\s+/g, '') === 'cc'; })[0];
-          const pick = sundayAssigned === 0 ? (csShift || ccShift) : (ccShift || csShift);
+          const pick = emp.id === sundayCcEmpId ? (ccShift || csShift) : (csShift || ccShift);
           sundayAssigned++;
           HR_SCHEDULE_DRAFT[date][emp.id] = pick ? pick.id : '';
           if (pick) {
             dayCount[pick.id] = (dayCount[pick.id] || 0) + 1;
             workersToday++;
             empShiftCount[emp.id][pick.id] = (empShiftCount[emp.id][pick.id] || 0) + 1;
+            const sundayWeekKey = emp.id + '|' + weekKeyOf(date) + '|' + pick.id;
+            empWeekShift[sundayWeekKey] = (empWeekShift[sundayWeekKey] || 0) + 1;
           }
           return;
         }
