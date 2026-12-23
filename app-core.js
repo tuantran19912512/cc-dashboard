@@ -19,7 +19,7 @@
     session: null,
     users: [],
     view: 'login',
-    page: (function () { try { return localStorage.getItem('ccPage_v2') || 'ticket'; } catch (e) { return 'ticket'; } })(),
+    page: 'home',
     previewAsStaff: false,
     filters: { month: 'all', type: 'all', sla: 'all' },
     cmp: { a: '', b: '' },
@@ -256,6 +256,7 @@
   }
   function sideNavHtml(session) {
     const groups = [
+      { title: 'Tổng quan', key: 'home', items: [ { label: '🏠 Trang chủ', action: 'page', target: 'home' } ] },
       { title: 'Quản lý nhân sự', key: 'hr', perm: 'menu_hr', items: (canManageSchedule() ? [
         { label: '👥 Danh sách nhân viên', action: 'page', target: 'hr-employees' },
         { label: '🗓 Sắp lịch làm việc', action: 'page', target: 'hr-schedule' },
@@ -320,7 +321,16 @@
   }
   function handleNavAction(action, target) {
     if (action === 'page') { setPage(target); return; }
-    if (action === 'scroll') { scrollToSection(target); return; }
+    if (action === 'scroll') {
+      // Đang ở trang khác thì mở trang báo cáo trước rồi cuộn tới mục.
+      if (state.page !== 'ticket') {
+        setPage('ticket');
+        setTimeout(function () { scrollToSection(target); }, 400);
+      } else {
+        scrollToSection(target);
+      }
+      return;
+    }
     const actions = {
       cc: function () { const input = $('#ccFileInput'); if (input) input.click(); },
       bookmarklet: openBookmarkletDialog,

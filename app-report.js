@@ -652,6 +652,30 @@ function radarChartSvg(items, color) {
 // =====================================================================
 // Trang báo cáo
 // =====================================================================
+function homePageHtml() {
+  const session = state.session || {};
+  const name = session.displayName || session.email || '';
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Chào buổi sáng' : hour < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
+  const cards = [
+    { icon: '📊', title: 'Báo cáo ticket', note: 'Thống kê phiếu, SLA, lỗi nghiệp vụ, thưởng', action: 'page', target: 'ticket' },
+    { icon: '🗓', title: 'Lịch làm việc', note: 'Sắp lịch và xem lịch ca tháng', action: 'page', target: 'hr-schedule' },
+    { icon: '🔁', title: 'Đổi ca', note: 'Đổi ca giữa 2 nhân viên', action: 'page', target: 'hr-swap' },
+    { icon: '🌴', title: 'Xin nghỉ phép', note: 'Gửi và duyệt đơn nghỉ', action: 'page', target: 'hr-leave' },
+    { icon: '👥', title: 'Nhân sự', note: 'Danh sách nhân viên, ca làm việc', action: 'page', target: 'hr-employees' },
+    { icon: '⚙', title: 'Công cụ báo cáo', note: 'Điểm thưởng, hệ số, ngưỡng trễ', action: 'settings' }
+  ];
+  return '<div class="page-head"><div><span class="eyebrow">Tổng quan</span>' +
+      '<h1>' + greeting + ', ' + esc(name) + ' 👋</h1>' +
+      '<p class="muted small" style="margin:0">Chào mừng bạn đến với Team kỹ thuật online.</p></div></div>' +
+    '<div class="kpi-grid">' +
+      cards.map(function (card) {
+        return '<button type="button" class="kpi-card" style="text-align:left;cursor:pointer;border:1px solid var(--line);background:#fff" data-nav-action="' + esc(card.action) + '"' + (card.target ? ' data-nav-target="' + esc(card.target) + '"' : '') + '>' +
+          '<div class="kpi-top"><span class="kpi-icon">' + card.icon + '</span><span>' + esc(card.title) + '</span></div>' +
+          '<div class="kpi-note" style="margin-top:6px">' + esc(card.note) + '</div></button>';
+      }).join('') +
+    '</div>';
+}
 function ticketPageHtml() {
   return '' +
     '<div class="page-head">' +
@@ -708,7 +732,7 @@ function renderReport() {
       '</div>' +
     '</div></header>' +
     '<main class="report-main">' +
-      (state.page === 'ticket' ? ticketPageHtml() : hrPageHtml(state.page)) +
+      (state.page === 'ticket' ? ticketPageHtml() : state.page === 'home' ? homePageHtml() : hrPageHtml(state.page)) +
     '</main>' +
     '</div></div>';
 
