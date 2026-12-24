@@ -66,15 +66,15 @@ function aiRequestApiKey_() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ apiKey: apiKey })
   })
-  .then(resp => resp.json())
-  .then(data => {
-    if (data.ok) {
-      alert('Da luu Gemini API key len Cloudflare Worker.');
-    } else {
-      alert('Loi: ' + (data.message || 'Khong xac dinh'));
-    }
-  })
-  .catch(e => alert('Khong ket noi duoc Worker: ' + e.message));
+    .then(resp => resp.json())
+    .then(data => {
+      if (data.ok) {
+        alert('Da luu Gemini API key len Cloudflare Worker.');
+      } else {
+        alert('Loi: ' + (data.message || 'Khong xac dinh'));
+      }
+    })
+    .catch(e => alert('Khong ket noi duoc Worker: ' + e.message));
 }
 
 // X u i b n g context b ao rp t (compact - chi gui stats, khong raw tickets)
@@ -161,7 +161,7 @@ async function aiRequestChat_(messages, context) {
     }
   } catch (e) {
     if (e.name === 'AbortError') {
-      setTimeout(() => alert('AI ph an h ii qu 60s, vui long thu lai.', 100);
+      setTimeout(() => alert('AI phan hii qu 60s, vui long thu lai.', 100);
     } else {
       alert('Loi ket noi: ' + e.message);
     }
@@ -194,7 +194,7 @@ function aiSendMessage_(e) {
   const context = buildAiReportContext_();
   const messages = [{ role: 'user', text: text }];
 
-  // Chỉ gui nki u đã dang nh p v AI duoc b t
+  // Chỉ gui nki u da dang nh p v AI duoc b t
   if (window.firebase && window.firebase.auth && window.firebase.auth.currentUser) {
     aiRequestChat_(messages, context);
   } else {
@@ -205,7 +205,7 @@ function aiSendMessage_(e) {
 // Render trang admin AI
 function aiAdminPageHtml() {
   return '
-  ';
+';
 }
 
 function aiAdminPageBind() {
@@ -235,6 +235,7 @@ function initAiWidget() {
   aiRoot.innerHTML = '';
   aiRoot.appendChild(aiFab);
 
+  // Sự kiên click FAB
   let isExpanded = false;
   aiFab.addEventListener('click', function () {
     isExpanded = !isExpanded;
@@ -300,21 +301,21 @@ function initAiWidget() {
               },
               body: JSON.stringify({ messages: messagesData, context: context })
             })
-            .then(resp => resp.json())
-            .then(data => {
-              if (resp.ok && data.ok && data.reply) {
-                const aiMsg = document.createElement('div');
-                aiMsg.className = 'ai-msg ai-msg-ai';
-                aiMsg.innerHTML = '<strong>AI:</strong> ' + data.reply;
-                messages.appendChild(aiMsg);
-                messages.scrollTop = messages.scrollHeight;
-              } else if (data.error) {
-                const errMsg = document.createElement('div');
-                errMsg.className = 'ai-msg ai-msg-error';
-                errMsg.innerHTML = '<strong>Lỗi:</strong> ' + data.error;
-                messages.appendChild(errMsg);
-              }
-            });
+              .then(resp => resp.json())
+              .then(data => {
+                if (resp.ok && data.ok && data.reply) {
+                  const aiMsg = document.createElement('div');
+                  aiMsg.className = 'ai-msg ai-msg-ai';
+                  aiMsg.innerHTML = '<strong>AI:</strong> ' + data.reply;
+                  messages.appendChild(aiMsg);
+                  messages.scrollTop = messages.scrollHeight;
+                } else if (data.error) {
+                  const errMsg = document.createElement('div');
+                  errMsg.className = 'ai-msg ai-msg-error';
+                  errMsg.innerHTML = '<strong>Lỗi:</strong> ' + data.error;
+                  messages.appendChild(errMsg);
+                }
+              });
           }
         }
       };
