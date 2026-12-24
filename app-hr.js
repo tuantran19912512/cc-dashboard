@@ -13,11 +13,21 @@ const HR_PAGE_TITLES = {
 };
 
 let HR_EMPLOYEES = [];
+let HR_EMPLOYEES_SIG = '';
 let HR_SHIFTS = [];
 let HR_HOLIDAYS = [];
 let HR_USERS = [];
 let HR_LEAVES = [];
 let HR_SCHEDULE_MONTH = new Date().toISOString().slice(0, 7);
+
+// Danh sách nhân sự đổi -> báo cáo ticket cần tính lại tên chuẩn hóa / quản lý.
+function hrNoteEmployeesChanged_() {
+  let sig = '';
+  try { sig = JSON.stringify(HR_EMPLOYEES); } catch (e) { sig = String(Date.now()); }
+  if (sig === HR_EMPLOYEES_SIG) return;
+  HR_EMPLOYEES_SIG = sig;
+  if (typeof bumpReportConfigRev === 'function') bumpReportConfigRev();
+}
 
 // Hệ số công của ca: ca thường = 1, ca nửa = 0,5; OFF/P/B/CĐ vẫn tính công; chỉ Không lương mới 0.
 function shiftWorkFactor(shift) {
@@ -227,8 +237,9 @@ function hrLoadEmployees() {
       const dateB = String(b.startDate || '9999-99-99');
       return dateA.localeCompare(dateB) || String(a.name || '').localeCompare(String(b.name || ''), 'vi');
     });
+    hrNoteEmployeesChanged_();
     return HR_EMPLOYEES;
-  }).catch(function () { HR_EMPLOYEES = []; return HR_EMPLOYEES; });
+  }).catch(function () { HR_EMPLOYEES = []; hrNoteEmployeesChanged_(); return HR_EMPLOYEES; });
 }
 const HR_POSITIONS = ['Kỹ thuật viên', 'Trưởng nhóm', 'Quản lý', 'Nhân viên CSKH', 'Thực tập sinh', 'Khác'];
 const HR_TEAMS = ['Kỹ thuật online', 'CSKH', 'Bảo hành', 'Khác'];

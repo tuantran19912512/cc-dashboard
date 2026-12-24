@@ -192,13 +192,21 @@
       if (navBtn) { handleNavAction(navBtn.getAttribute('data-nav-action'), navBtn.getAttribute('data-nav-target')); return; }
       if (target.id === 'navToggle' || target.id === 'navReopen') { toggleNav(); return; }
       const detailBtn = target.closest('[data-detail-key]');
-      if (detailBtn) { const key = detailBtn.getAttribute('data-detail-key'); DETAIL_STATE[key] = !DETAIL_STATE[key]; renderReportBody(); return; }
+      if (detailBtn) {
+        const key = detailBtn.getAttribute('data-detail-key');
+        if (typeof toggleReportDetail === 'function') { toggleReportDetail(key); return; }
+        DETAIL_STATE[key] = !DETAIL_STATE[key];
+        renderReportBody();
+        return;
+      }
       const pageBtn = target.closest('[data-page-key]');
       if (pageBtn) {
         const key = pageBtn.getAttribute('data-page-key');
         const delta = Number(pageBtn.getAttribute('data-page-delta')) || 0;
+        if (typeof changeReportPage === 'function') { changeReportPage(key, delta); return; }
         PAGE_STATE[key] = Math.max(1, (PAGE_STATE[key] || 1) + delta);
         renderReportBody();
+        return;
       }
     });
     window.addEventListener('message', handleCcMessage);
