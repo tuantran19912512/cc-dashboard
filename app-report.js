@@ -114,10 +114,55 @@ function segmentsOf(text) {
 function looseNorm(value) {
   return normVi(value).replace(/[^a-z0-9]+/g, ' ').trim();
 }
+let NORM_RULES_REV = -1;
+let NORM_OPEN_MAP = null;
+let NORM_CLOSE_MAP = null;
+let NORM_CLOSE_STATUSES = [];
+let NORM_STATUS_PAIRS = [];
+let NORM_SOURCE_GROUPS = [];
+let NORM_SOURCE_CSKH = '';
+let NORM_CATEGORY_LOOSE = [];
+let TEAM_NAMES_REV = -1;
+let TEAM_NAMES_CACHE = [];
+let CANONICAL_REV = -1;
+let CANONICAL_CACHE = new Map();
+let IN_TEAM_REV = -1;
+let IN_TEAM_CACHE = new Map();
+const TICKET_CATEGORY_CACHE = (typeof WeakMap === 'function') ? new WeakMap() : null;
+function normKeywordMap_(raw) {
+  const out = {};
+  CC_CATEGORIES.forEach(function (cat) {
+    const rawList = raw ? raw[cat] : null;
+    const list = rawList ? (Array.isArray(rawList) ? rawList : [rawList]) : [cat];
+    out[cat] = list.map(function (keyword) { return normVi(keyword); }).filter(Boolean);
+  });
+  return out;
+}
+function ensureNormRules_() {
+  if (NORM_RULES_REV === REPORT_CONFIG_REV && NORM_OPEN_MAP) return;
+  NORM_OPEN_MAP = normKeywordMap_(KEYWORD_LISTS.open);
+  NORM_CLOSE_MAP = normKeywordMap_(KEYWORD_LISTS.close);
+  NORM_CLOSE_STATUSES = (KEYWORD_LISTS.closeStatuses || []).map(function (item) { return normVi(item); }).filter(Boolean);
+  NORM_STATUS_PAIRS = (KEYWORD_LISTS.closeStatuses || []).map(function (item) { return { raw: item, norm: normVi(item) }; }).filter(function (item) { return !!item.norm; });
+  NORM_SOURCE_GROUPS = (SOURCE_GROUPS || []).map(function (group) {
+    return { name: group.name, keywords: (group.keywords || []).map(function (keyword) { return looseNorm(keyword); }).filter(Boolean) };
+  });
+  const cskh = (SOURCE_GROUPS || []).filter(function (group) { return normVi(group.name).indexOf('cskh') === 0; })[0];
+  NORM_SOURCE_CSKH = cskh ? cskh.name : '';
+  NORM_CATEGORY_LOOSE = CC_CATEGORIES.map(function (cat) { return looseNorm(cat); });
+  NORM_RULES_REV = REPORT_CONFIG_REV;
+}
+function normalizedKeywordMap_(keywordMap) {
+  ensureNormRules_();
+  if (keywordMap === KEYWORD_LISTS.open) return NORM_OPEN_MAP;
+  if (keywordMap === KEYWORD_LISTS.close) return NORM_CLOSE_MAP;
+  return normKeywordMap_(keywordMap);
+}
 function stripStatusPrefix(normSeg) {
+  ensureNormRules_();
   let seg = normSeg;
   let changed = true;
-  const prefixes = ((KEYWORD_LISTS.closeStatuses || []).slice()).map(normVi);
+  const prefixes = NORM_CLOSE_STATUSES;
   while (changed) {
     changed = false;
     for (let i = 0; i < prefixes.length; i++) {
@@ -138,15 +183,16 @@ function segmentHasKeyword(seg, keywordNorm) {
 // Keyword ngành hàng phải đứng ĐẦU một đoạn (sau khi bỏ tiền tố trạng thái).
 function categoryFromText(text, keywordMap) {
   const segments = segmentsOf(text).map(normVi);
+  const norms = normalizedKeywordMap_(keywordMap);
   for (let s = 0; s < segments.length; s++) {
     const candidates = [segments[s]];
     const stripped = stripStatusPrefix(segments[s]);
     if (stripped !== segments[s]) candidates.push(stripped);
     for (let c = 0; c < candidates.length; c++) {
       for (let i = 0; i < CC_CATEGORIES.length; i++) {
-        const kws = (keywordMap && keywordMap[CC_CATEGORIES[i]]) || [CC_CATEGORIES[i]];
+        const kws = norms[CC_CATEGORIES[i]] || [];
         for (let k = 0; k < kws.length; k++) {
-          if (segmentHasKeyword(candidates[c], normVi(kws[k]))) return i;
+          if (segmentHasKeyword(candidates[c], kws[k])) return i;
         }
       }
     }
@@ -161,7 +207,7 @@ function effectiveSolution_(ticket) {
   const override = OVERRIDES[ticket.code];
   return (override && override.solution) ? override.solution : ticket.solution;
 }
-function categoryOfTicket(ticket) {
+function categoryOfTicketRaw_(ticket) {
   const override = OVERRIDES[ticket.code] || {};
   if (override.category) {
     const overrideIdx = CC_CATEGORIES.indexOf(override.category);
@@ -171,6 +217,14 @@ function categoryOfTicket(ticket) {
   const catP = categoryFromText(effectiveSolution_(ticket), KEYWORD_LISTS.close);
   const idx = catP >= 0 ? catP : catR;
   return { idx: idx, label: idx >= 0 ? CC_CATEGORIES[idx] : CAT_OTHER, reflectIdx: catR, processIdx: catP, overridden: !!(override.subject || override.solution) };
+}
+function categoryOfTicket(ticket) {
+  if (!TICKET_CATEGORY_CACHE || !ticket || typeof ticket !== 'object') return categoryOfTicketRaw_(ticket);
+  const hit = TICKET_CATEGORY_CACHE.get(ticket);
+  if (hit && hit.rev === REPORT_CONFIG_REV) return hit.value;
+  const value = categoryOfTicketRaw_(ticket);
+  TICKET_CATEGORY_CACHE.set(ticket, { rev: REPORT_CONFIG_REV, value: value });
+  return value;
 }
 function minutesOf(ticket) {
   if (ticket.durationMinutes !== null && ticket.durationMinutes !== undefined && !isNaN(Number(ticket.durationMinutes))) {
@@ -209,52 +263,67 @@ function conductMonthOf(item) {
   return String(item.at || '').slice(0, 7);
 }
 function closeStatusOf(ticket) {
+  ensureNormRules_();
   const text = String(effectiveSolution_(ticket) || '');
   const seg = normVi(segmentsOf(text)[0] || '');
   const all = normVi(text);
-  const statuses = (KEYWORD_LISTS.closeStatuses && KEYWORD_LISTS.closeStatuses.length) ? KEYWORD_LISTS.closeStatuses : [];
+  const statuses = NORM_STATUS_PAIRS;
   for (let i = 0; i < statuses.length; i++) {
-    const ns = normVi(statuses[i]);
+    const ns = statuses[i].norm;
     if (!ns) continue;
-    if (seg === ns || seg.indexOf(ns + ' ') === 0 || seg.indexOf(ns + '-') === 0) return statuses[i];
-    if (all.indexOf(ns) === 0) return statuses[i];
+    if (seg === ns || seg.indexOf(ns + ' ') === 0 || seg.indexOf(ns + '-') === 0) return statuses[i].raw;
+    if (all.indexOf(ns) === 0) return statuses[i].raw;
   }
   return '(khác / không rõ)';
 }
 function teamNames() {
+  if (TEAM_NAMES_REV === REPORT_CONFIG_REV) return TEAM_NAMES_CACHE;
   const hrActive = (typeof HR_EMPLOYEES !== 'undefined' ? HR_EMPLOYEES : [])
     .filter(function (emp) { return emp.status !== 'inactive' && !emp.endDate; })
     .map(function (emp) { return emp.name; }).filter(Boolean);
-  if (hrActive.length) return hrActive;
-  return EMPLOYEES.filter(function (emp) { return !emp.endDate; }).map(function (emp) { return emp.name; }).filter(Boolean);
+  TEAM_NAMES_CACHE = hrActive.length ? hrActive : EMPLOYEES.filter(function (emp) { return !emp.endDate; }).map(function (emp) { return emp.name; }).filter(Boolean);
+  TEAM_NAMES_REV = REPORT_CONFIG_REV;
+  return TEAM_NAMES_CACHE;
 }
 function canonicalPersonName(name) {
   const raw = String(name || '').trim();
   if (!raw) return raw;
+  if (CANONICAL_REV !== REPORT_CONFIG_REV) { CANONICAL_REV = REPORT_CONFIG_REV; CANONICAL_CACHE.clear(); }
+  if (CANONICAL_CACHE.has(raw)) return CANONICAL_CACHE.get(raw);
+  let result = raw;
   const match = raw.match(/^(.*?)\s*\((\d+)\)\s*$/);
-  if (!match) return raw;
-  const baseNorm = normVi(match[1]);
-  const code = match[2];
-  const lists = [];
-  if (typeof HR_EMPLOYEES !== 'undefined' && HR_EMPLOYEES) lists.push(HR_EMPLOYEES);
-  if (EMPLOYEES) lists.push(EMPLOYEES);
-  for (let l = 0; l < lists.length; l++) {
-    const list = lists[l] || [];
-    for (let i = 0; i < list.length; i++) {
-      const emp = list[i] || {};
-      if (normVi(emp.name) !== baseNorm) continue;
-      const empCode = String(emp.code || emp.empCode || '').trim();
-      if (empCode && empCode === code) return String(emp.name || '').trim();
+  if (match) {
+    const baseNorm = normVi(match[1]);
+    const code = match[2];
+    const lists = [];
+    if (typeof HR_EMPLOYEES !== 'undefined' && HR_EMPLOYEES) lists.push(HR_EMPLOYEES);
+    if (EMPLOYEES) lists.push(EMPLOYEES);
+    for (let l = 0; l < lists.length && result === raw; l++) {
+      const list = lists[l] || [];
+      for (let i = 0; i < list.length; i++) {
+        const emp = list[i] || {};
+        if (normVi(emp.name) !== baseNorm) continue;
+        const empCode = String(emp.code || emp.empCode || '').trim();
+        if (empCode && empCode === code) { result = String(emp.name || '').trim(); break; }
+      }
     }
   }
-  return raw;
+  CANONICAL_CACHE.set(raw, result);
+  return result;
 }
 function inTeam(name) {
+  if (IN_TEAM_REV !== REPORT_CONFIG_REV) { IN_TEAM_REV = REPORT_CONFIG_REV; IN_TEAM_CACHE.clear(); }
+  const key = String(name == null ? '' : name);
+  if (IN_TEAM_CACHE.has(key)) return IN_TEAM_CACHE.get(key);
   const team = teamNames();
-  if (!team.length) return true;
-  const n = normVi(canonicalPersonName(name));
-  if (!n) return false;
-  return team.some(function (member) { const m = normVi(member); return !!m && (n === m || n.indexOf(m + ' ') === 0); });
+  let result;
+  if (!team.length) result = true;
+  else {
+    const n = normVi(canonicalPersonName(key));
+    result = !!n && team.some(function (member) { const m = normVi(member); return !!m && (n === m || n.indexOf(m + ' ') === 0); });
+  }
+  IN_TEAM_CACHE.set(key, result);
+  return result;
 }
 function isManager(name) {
   const n = normVi(name);
@@ -388,25 +457,28 @@ function computeSourceStats(tickets) {
   return { groups: groups.concat([unmatched]) };
 }
 function sourceOfTicket(ticket) {
+  ensureNormRules_();
   const text = looseNorm(ticket.subject);
+  const padded = ' ' + text + ' ';
   let best = '';
   let bestLen = 0;
-  SOURCE_GROUPS.forEach(function (group) {
-    (group.keywords || []).forEach(function (keyword) {
-      const nk = looseNorm(keyword);
-      if (nk && nk.length > bestLen && (' ' + text + ' ').indexOf(' ' + nk + ' ') >= 0) {
+  for (let g = 0; g < NORM_SOURCE_GROUPS.length; g++) {
+    const group = NORM_SOURCE_GROUPS[g];
+    const kws = group.keywords || [];
+    for (let k = 0; k < kws.length; k++) {
+      const nk = kws[k];
+      if (nk && nk.length > bestLen && padded.indexOf(' ' + nk + ' ') >= 0) {
         best = group.name;
         bestLen = nk.length;
       }
-    });
-  });
+    }
+  }
   if (best) return best;
-  const cskh = SOURCE_GROUPS.filter(function (group) { return normVi(group.name).indexOf('cskh') === 0; })[0];
-  if (!cskh) return '';
-  const startText = looseNorm(ticket.subject);
-  for (let i = 0; i < CC_CATEGORIES.length; i++) {
-    const nc = looseNorm(CC_CATEGORIES[i]);
-    if (nc && (startText === nc || startText.indexOf(nc + ' ') === 0)) return cskh.name;
+  if (!NORM_SOURCE_CSKH) return '';
+  const startText = text;
+  for (let i = 0; i < NORM_CATEGORY_LOOSE.length; i++) {
+    const nc = NORM_CATEGORY_LOOSE[i];
+    if (nc && (startText === nc || startText.indexOf(nc + ' ') === 0)) return NORM_SOURCE_CSKH;
   }
   return '';
 }
@@ -473,13 +545,19 @@ function latestMonthOfData() {
   if (/^[0-9]{4}$/.test(value)) return 'Năm ' + value;
   return monthLabel(value);
 }
+let DATA_MONTHS_KEY = '';
+let DATA_MONTHS_CACHE = [];
 function dataMonths() {
+  const key = reportDataKey();
+  if (key === DATA_MONTHS_KEY) return DATA_MONTHS_CACHE.slice();
   const seen = {};
   (state.data ? state.data.tickets : []).forEach(function (ticket) {
-    const key = String(ticket.resolvedAt || ticket.createdAt || '').slice(0, 7);
-    if (/^[0-9]{4}-[0-9]{2}$/.test(key)) seen[key] = true;
+    const monthKey = String(ticket.resolvedAt || ticket.createdAt || '').slice(0, 7);
+    if (/^[0-9]{4}-[0-9]{2}$/.test(monthKey)) seen[monthKey] = true;
   });
-  return Object.keys(seen).sort().reverse();
+  DATA_MONTHS_CACHE = Object.keys(seen).sort().reverse();
+  DATA_MONTHS_KEY = key;
+  return DATA_MONTHS_CACHE.slice();
 }
 function monthOptions(selected) {
   const values = [{ value: 'all', label: 'Tất cả' }];
