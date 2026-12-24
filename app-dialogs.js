@@ -564,6 +564,7 @@ function sectionKeyOf(el) {
   return '';
 }
 function openExportDialog() {
+  if (isStaffView()) return;
   if (!state.data) { toast('Hãy nhập dữ liệu trước khi xuất báo cáo.', 'warn'); return; }
   const ui = openModal('exportModal', 620);
   ui.box.innerHTML =
