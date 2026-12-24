@@ -31,6 +31,10 @@ const LATE_REASON_STORAGE = 'ccLateReasons_v2';
 const OVERRIDE_STORAGE = 'ccTicketOverrides_v2';
 const EXPLAIN_STORAGE = 'ccExplainEnabled_v2';
 
+// Tăng mỗi khi cấu hình/dữ liệu phân tích thay đổi để cache báo cáo tự hủy.
+let REPORT_CONFIG_REV = 1;
+function bumpReportConfigRev() { REPORT_CONFIG_REV++; }
+
 function defaultKeywordLists() {
   const open = {}, close = {};
   CC_CATEGORIES.forEach(function (cat) { open[cat] = [cat]; close[cat] = [cat]; });
@@ -48,10 +52,10 @@ let KEYWORD_LISTS = (function () {
   }
   return defaultKeywordLists();
 })();
-function saveKeywordLists(next) { KEYWORD_LISTS = next; storeSet(KEYWORD_STORAGE, next); scheduleConfigSync(); }
+function saveKeywordLists(next) { KEYWORD_LISTS = next; storeSet(KEYWORD_STORAGE, next); bumpReportConfigRev(); scheduleConfigSync(); }
 
 let EMPLOYEES = loadStoredArray_(EMPLOYEE_STORAGE);
-function saveEmployees(list) { EMPLOYEES = list; storeSet(EMPLOYEE_STORAGE, list); scheduleConfigSync(); }
+function saveEmployees(list) { EMPLOYEES = list; storeSet(EMPLOYEE_STORAGE, list); bumpReportConfigRev(); scheduleConfigSync(); }
 
 let SOURCE_GROUPS = (function () {
   const saved = loadStoredArray_(SOURCE_STORAGE);
@@ -63,7 +67,7 @@ let SOURCE_GROUPS = (function () {
     { id: 'cskh', name: 'CSKH', keywords: [] }
   ];
 })();
-function saveSourceGroups(list) { SOURCE_GROUPS = list; storeSet(SOURCE_STORAGE, list); scheduleConfigSync(); }
+function saveSourceGroups(list) { SOURCE_GROUPS = list; storeSet(SOURCE_STORAGE, list); bumpReportConfigRev(); scheduleConfigSync(); }
 
 const DEDUCT_KINDS = [
   { id: 'nghiepvu', label: '1 lỗi nghiệp vụ' },
@@ -84,19 +88,19 @@ let SETTINGS = (function () {
   merged.deduct = Object.assign({}, DEFAULT_SETTINGS.deduct, saved.deduct || {});
   return merged;
 })();
-function saveSettings(next) { SETTINGS = Object.assign({}, DEFAULT_SETTINGS, next || {}); storeSet(SETTINGS_STORAGE, SETTINGS); scheduleConfigSync(); }
+function saveSettings(next) { SETTINGS = Object.assign({}, DEFAULT_SETTINGS, next || {}); storeSet(SETTINGS_STORAGE, SETTINGS); bumpReportConfigRev(); scheduleConfigSync(); }
 
 let EXCLUSIONS = loadStoredObject_(EXCLUDE_STORAGE);
-function saveExclusions(obj) { EXCLUSIONS = obj; storeSet(EXCLUDE_STORAGE, obj); scheduleConfigSync(); }
+function saveExclusions(obj) { EXCLUSIONS = obj; storeSet(EXCLUDE_STORAGE, obj); bumpReportConfigRev(); scheduleConfigSync(); }
 
 let CONDUCT = loadStoredObject_(CONDUCT_STORAGE);
-function saveConduct(obj) { CONDUCT = obj; storeSet(CONDUCT_STORAGE, obj); scheduleConfigSync(); }
+function saveConduct(obj) { CONDUCT = obj; storeSet(CONDUCT_STORAGE, obj); bumpReportConfigRev(); scheduleConfigSync(); }
 
 let LATE_REASONS = loadStoredObject_(LATE_REASON_STORAGE);
 function saveLateReasons(obj) { LATE_REASONS = obj; storeSet(LATE_REASON_STORAGE, obj); scheduleConfigSync(); }
 
 let OVERRIDES = loadStoredObject_(OVERRIDE_STORAGE);
-function saveOverrides(obj) { OVERRIDES = obj; storeSet(OVERRIDE_STORAGE, obj); scheduleConfigSync(); }
+function saveOverrides(obj) { OVERRIDES = obj; storeSet(OVERRIDE_STORAGE, obj); bumpReportConfigRev(); scheduleConfigSync(); }
 
 let EXPLAIN_ENABLED = (function () { try { return localStorage.getItem(EXPLAIN_STORAGE) === '1'; } catch (e) { return false; } })();
 function saveExplainEnabled(on) { EXPLAIN_ENABLED = !!on; try { localStorage.setItem(EXPLAIN_STORAGE, on ? '1' : '0'); } catch (e) {} scheduleConfigSync(); }
@@ -961,33 +965,19 @@ function updateActionButtons() {
   });
 }
 
-function renderReportBody() {
-  const body = $('#reportBody');
-  if (!body) return;
-  if (state.loading) {
-    body.innerHTML = '<div class="panel empty-state"><span class="spinner"></span><h3>Đang đọc dữ liệu…</h3>' +
-      '<p class="small muted" style="margin:0">File lớn có thể mất vài giây, vui lòng chờ.</p></div>';
-    return;
-  }
-  if (!state.data) {
-    body.innerHTML = '<div class="panel empty-state"><span class="empty-icon">📊</span>' +
-      '<h3>Chưa có dữ liệu</h3>' +
-      '<p>Chọn <strong>Dữ liệu năm (Drive) → Tải năm</strong>, hoặc <strong>Tải dữ liệu từ CC</strong> để nhập file Excel/CSV/JSON.</p>' +
-      '<p class="small">Lấy nhanh từ CC: bấm <strong>⚡ Lấy nhanh từ CC</strong> để lấy bookmarklet.</p></div>';
-    return;
-  }
-
+function buildReportModel() {
   const tickets = filteredTickets();
   const activeTickets = tickets.filter(function (ticket) { return !EXCLUSIONS[ticket.code]; });
   const metrics = computeMetrics(activeTickets);
   const monthFilter = state.filters.month || 'all';
   const isMonthView = /^[0-9]{4}-[0-9]{2}$/.test(monthFilter);
   const byDay = isMonthView ? ticketsByDay(activeTickets, daysInMonth(monthFilter)) : ticketsByMonth(activeTickets);
+  const statusCounts = {};
+  activeTickets.forEach(function (ticket) { statusCounts[ticket.status] = (statusCounts[ticket.status] || 0) + 1; });
   const byStatus = Object.keys(STATUS_META).map(function (key) {
-    return { id: key, label: STATUS_META[key].label, color: STATUS_META[key].color, value: activeTickets.filter(function (ticket) { return ticket.status === key; }).length };
+    return { id: key, label: STATUS_META[key].label, color: STATUS_META[key].color, value: statusCounts[key] || 0 };
   });
   const analysis = computeAutoAnalysis(tickets);
-  LAST_ANALYSIS = analysis;
   const seriesTwo = [{ name: 'Phiếu', color: '#2563eb' }, { name: 'Trễ >' + lateLabel(), color: '#dc2626' }];
   const catGroups = analysis.catCount.map(function (entry, i) {
     return { label: i < CC_CATEGORIES.length ? CC_CATEGORIES[i] : CAT_OTHER, values: [entry.total, entry.late] };
@@ -1009,6 +999,128 @@ function renderReportBody() {
   const catSegments = analysis.catCount.map(function (entry, i) {
     return { label: i < CC_CATEGORIES.length ? CC_CATEGORIES[i] : CAT_OTHER, value: entry.total, color: TYPE_COLORS[i % TYPE_COLORS.length] };
   }).filter(function (segment) { return segment.value > 0; });
+  const lateTickets = lateTicketsOf_(activeTickets);
+  return {
+    tickets: tickets, activeTickets: activeTickets, metrics: metrics, monthFilter: monthFilter,
+    isMonthView: isMonthView, byDay: byDay, byStatus: byStatus, analysis: analysis,
+    seriesTwo: seriesTwo, catGroups: catGroups, closeGroups: closeGroups, sourceStats: sourceStats,
+    comboGroups: comboGroups, catSegments: catSegments, lateTickets: lateTickets
+  };
+}
+function getReportModel() {
+  const key = reportModelKey_();
+  if (REPORT_MODEL_CACHE.has(key)) {
+    const hit = REPORT_MODEL_CACHE.get(key);
+    REPORT_MODEL_CACHE.delete(key);
+    REPORT_MODEL_CACHE.set(key, hit);
+    LAST_ANALYSIS = hit.analysis;
+    LAST_REPORT_MODEL = hit;
+    return hit;
+  }
+  const model = buildReportModel();
+  REPORT_MODEL_CACHE.set(key, model);
+  while (REPORT_MODEL_CACHE.size > REPORT_MODEL_CACHE_MAX) REPORT_MODEL_CACHE.delete(REPORT_MODEL_CACHE.keys().next().value);
+  LAST_ANALYSIS = model.analysis;
+  LAST_REPORT_MODEL = model;
+  return model;
+}
+function bindReportActions_(root) {
+  if (!root) return;
+  root.querySelectorAll('[data-exclude-key]').forEach(function (btn) {
+    btn.addEventListener('click', function () { openExcludeDialog(btn.getAttribute('data-exclude-key')); });
+  });
+  root.querySelectorAll('[data-unexclude-key]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const next = JSON.parse(JSON.stringify(EXCLUSIONS));
+      delete next[btn.getAttribute('data-unexclude-key')];
+      saveExclusions(next);
+      renderReportBody();
+    });
+  });
+  root.querySelectorAll('[data-override-key]').forEach(function (btn) {
+    btn.addEventListener('click', function () { openOverrideDialog(btn.getAttribute('data-override-key')); });
+  });
+  root.querySelectorAll('[data-unoverride-key]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const next = JSON.parse(JSON.stringify(OVERRIDES));
+      delete next[btn.getAttribute('data-unoverride-key')];
+      saveOverrides(next);
+      renderReportBody();
+    });
+  });
+  root.querySelectorAll('[data-explain-key]').forEach(function (btn) {
+    btn.addEventListener('click', function () { openExplainDialog(btn.getAttribute('data-explain-key')); });
+  });
+  root.querySelectorAll('[data-conduct-key]').forEach(function (btn) {
+    btn.addEventListener('click', function () { openConductDialog(btn.getAttribute('data-conduct-key')); });
+  });
+}
+function detailSlotHtml_(key, model) {
+  if (!model) return '';
+  if (key === 'sla') return slaTableHtml(model.analysis);
+  if (key === 'sources') return sourceStatsTableHtml(model.sourceStats);
+  if (key === 'errors') return errorsTableHtml(model.analysis.errors);
+  if (key === 'excluded') return excludedTableHtml(model.analysis.excludedList);
+  if (key === 'overrides') return overrideTableHtml(model.analysis.overrideList);
+  if (key === 'bonus') return bonusTableHtml(model.analysis);
+  if (key === 'late') return lateTableHtml_(model.lateTickets);
+  if (key === 'lateWeek') return lateByWeekHtml(model.activeTickets);
+  return '';
+}
+function refreshReportSlot(key) {
+  const slot = document.querySelector('[data-report-slot="' + key + '"]');
+  if (!slot) return false;
+  const model = LAST_REPORT_MODEL || getReportModel();
+  const html = detailSlotHtml_(key, model);
+  if (!html) return false;
+  slot.innerHTML = html;
+  bindReportActions_(slot);
+  return true;
+}
+function toggleReportDetail(key) {
+  if (!key) return;
+  DETAIL_STATE[key] = !DETAIL_STATE[key];
+  if (!refreshReportSlot(key)) renderReportBody();
+}
+function changeReportPage(key, delta) {
+  if (!key) return;
+  PAGE_STATE[key] = Math.max(1, (PAGE_STATE[key] || 1) + delta);
+  if (!refreshReportSlot(key)) renderReportBody();
+}
+
+function renderReportBody() {
+  const body = $('#reportBody');
+  if (!body) return;
+  if (state.loading) {
+    LAST_REPORT_MODEL = null;
+    body.innerHTML = '<div class="panel empty-state"><span class="spinner"></span><h3>Đang đọc dữ liệu…</h3>' +
+      '<p class="small muted" style="margin:0">File lớn có thể mất vài giây, vui lòng chờ.</p></div>';
+    return;
+  }
+  if (!state.data) {
+    LAST_REPORT_MODEL = null;
+    body.innerHTML = '<div class="panel empty-state"><span class="empty-icon">📊</span>' +
+      '<h3>Chưa có dữ liệu</h3>' +
+      '<p>Chọn <strong>Dữ liệu năm (Drive) → Tải năm</strong>, hoặc <strong>Tải dữ liệu từ CC</strong> để nhập file Excel/CSV/JSON.</p>' +
+      '<p class="small">Lấy nhanh từ CC: bấm <strong>⚡ Lấy nhanh từ CC</strong> để lấy bookmarklet.</p></div>';
+    return;
+  }
+
+  const model = getReportModel();
+  const tickets = model.tickets;
+  const activeTickets = model.activeTickets;
+  const metrics = model.metrics;
+  const monthFilter = model.monthFilter;
+  const isMonthView = model.isMonthView;
+  const byDay = model.byDay;
+  const byStatus = model.byStatus;
+  const analysis = model.analysis;
+  const seriesTwo = model.seriesTwo;
+  const catGroups = model.catGroups;
+  const closeGroups = model.closeGroups;
+  const sourceStats = model.sourceStats;
+  const comboGroups = model.comboGroups;
+  const catSegments = model.catSegments;
 
   body.innerHTML =
     '<div class="kpi-grid">' +
@@ -1042,7 +1154,7 @@ function renderReportBody() {
       '<div class="chart-card">' +
         '<div class="chart-head"><h3>SLA thời gian xử lý</h3><span class="chip">≤ 45 phút: ' + fmtPctText(analysis.sla[0] + analysis.sla[1] + analysis.sla[2], analysis.sla.reduce(function (sum, value) { return sum + value; }, 0)) + '</span></div>' +
         columnChartSvg(SLA_LABELS.map(function (label, i) { return { label: label, values: [analysis.sla[i]] }; }), [{ name: 'Số phiếu', color: '#2563eb' }]) +
-        slaTableHtml(analysis) +
+        '<div data-report-slot="sla">' + slaTableHtml(analysis) + '</div>' +
       '</div>' +
     '</div>' +
     '<div class="panel">' +
@@ -1052,31 +1164,31 @@ function renderReportBody() {
     '<div class="panel">' +
       '<div class="panel-head"><h3>Nguồn nhận phiếu (SeaTalk)</h3><span class="chip">theo nội dung phản ánh</span></div>' +
       columnChartSvg(sourceStats.groups.filter(function (group) { return group.total > 0; }).map(function (group) { return { label: group.name, values: [group.total] }; }), [{ name: 'Phiếu', color: '#0ea5e9' }]) +
-      sourceStatsTableHtml(sourceStats) +
+      '<div data-report-slot="sources">' + sourceStatsTableHtml(sourceStats) + '</div>' +
     '</div>' +
     '<div class="panel">' +
       '<div class="panel-head"><h3>Tính thưởng &amp; xếp hạng</h3><span class="chip">Quỹ ' + fmtMoney(analysis.pool) + '</span></div>' +
       '<p class="small muted" style="margin:0 0 8px">Rule: ' + esc(String(SETTINGS.pointsPerTicket)) + ' điểm/phiếu (phiếu chuyển ' + esc(String(SETTINGS.pointsTransferred)) + ' điểm); trừ điểm theo bảng vi phạm (chỉnh ở ⚙ Công cụ báo cáo; rê chuột vào Điểm trừ để xem chi tiết); xếp hạng A/B/C theo điểm xét cao nhất/thấp nhất; hệ số A ×' + esc(String(SETTINGS.factorA)) + ' · B ×' + esc(String(SETTINGS.factorB)) + ' · C ×' + esc(String(SETTINGS.factorC)) + '; quỹ = tổng phiếu × ' + esc(Number(SETTINGS.poolPerTicket).toLocaleString('vi-VN')) + 'đ.</p>' +
-      bonusTableHtml(analysis) +
+      '<div data-report-slot="bonus">' + bonusTableHtml(analysis) + '</div>' +
       (analysis.bonusRows.length >= 3 ? '<h4 style="margin:12px 0 0">Radar điểm thưởng</h4>' + radarChartSvg(analysis.bonusRows.slice(0, 8).map(function (row) { return { label: row.name, value: Math.max(0, Math.round(row.diemThuong)) }; })) : '') +
       (analysis.managerRows.length ? '<p class="small muted" style="margin:8px 0 0">Quản lý (chỉ thống kê phiếu, không tính thưởng): ' + analysis.managerRows.map(function (row) { return esc(row.name) + ' - ' + row.tickets + ' phiếu'; }).join(' · ') + '</p>' : '') +
     '</div>' +
     '<div class="panel">' +
       '<div class="panel-head"><h3>Lỗi nghiệp vụ (sai / thiếu keyword)</h3><span class="chip">' + analysis.errors.length + ' lỗi</span></div>' +
-      errorsTableHtml(analysis.errors) +
+      '<div data-report-slot="errors">' + errorsTableHtml(analysis.errors) + '</div>' +
     '</div>' +
     (analysis.excludedList.length ? '<div class="panel">' +
       '<div class="panel-head"><h3>Phiếu đã loại trừ</h3><span class="chip chip-warn">' + analysis.excludedList.length + ' phiếu không tính</span></div>' +
-      excludedTableHtml(analysis.excludedList) +
+      '<div data-report-slot="excluded">' + excludedTableHtml(analysis.excludedList) + '</div>' +
     '</div>' : '') +
     (analysis.overrideList.length ? '<div class="panel">' +
       '<div class="panel-head"><h3>Phiếu đã đối chiếu nội dung xử lý</h3><span class="chip">' + analysis.overrideList.length + ' phiếu</span></div>' +
-      overrideTableHtml(analysis.overrideList) +
+      '<div data-report-slot="overrides">' + overrideTableHtml(analysis.overrideList) + '</div>' +
     '</div>' : '') +
-    latePanelHtml(activeTickets) +
+    latePanelHtml(model.lateTickets) +
     '<div class="panel">' +
       '<div class="panel-head"><h3>Phiếu trễ theo tuần</h3><span class="chip">Tuần bắt đầu thứ 2</span></div>' +
-      lateByWeekHtml(activeTickets) +
+      '<div data-report-slot="lateWeek">' + lateByWeekHtml(activeTickets) + '</div>' +
     '</div>' +
     '<div class="panel">' +
       '<div class="panel-head"><h3>So sánh 2 tháng</h3></div>' +
@@ -1092,28 +1204,12 @@ function renderReportBody() {
   if (cmpA) cmpA.addEventListener('change', function (event) { state.cmp.a = event.target.value; renderReportBody(); });
   const cmpB = $('#cmpB');
   if (cmpB) cmpB.addEventListener('change', function (event) { state.cmp.b = event.target.value; renderReportBody(); });
-  $$('[data-exclude-key]').forEach(function (btn) { btn.addEventListener('click', function () { openExcludeDialog(btn.getAttribute('data-exclude-key')); }); });
-  $$('[data-unexclude-key]').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      const next = JSON.parse(JSON.stringify(EXCLUSIONS));
-      delete next[btn.getAttribute('data-unexclude-key')];
-      saveExclusions(next);
-      renderReportBody();
-    });
-  });
-  $$('[data-override-key]').forEach(function (btn) { btn.addEventListener('click', function () { openOverrideDialog(btn.getAttribute('data-override-key')); }); });
-  $$('[data-unoverride-key]').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      const next = JSON.parse(JSON.stringify(OVERRIDES));
-      delete next[btn.getAttribute('data-unoverride-key')];
-      saveOverrides(next);
-      renderReportBody();
-    });
-  });
   const explainToggle = $('#explainToggle');
-  if (explainToggle) explainToggle.addEventListener('change', function () { saveExplainEnabled(explainToggle.checked); renderReportBody(); });
-  $$('[data-explain-key]').forEach(function (btn) { btn.addEventListener('click', function () { openExplainDialog(btn.getAttribute('data-explain-key')); }); });
-  $$('[data-conduct-key]').forEach(function (btn) { btn.addEventListener('click', function () { openConductDialog(btn.getAttribute('data-conduct-key')); }); });
+  if (explainToggle) explainToggle.addEventListener('change', function () {
+    saveExplainEnabled(explainToggle.checked);
+    if (!refreshReportSlot('late')) renderReportBody();
+  });
+  bindReportActions_(body);
 }
 
 function kpiCard(label, value, note, icon, tone) {
@@ -1278,44 +1374,43 @@ function lateByWeekHtml(tickets) {
     }).join('') || '<tr><td colspan="4" class="muted">Chưa có phiếu trễ.</td></tr>') +
     '</tbody></table></div>' + pagerHtml('lateWeek', info) : '');
 }
-function latePanelHtml(tickets) {
-  const late = tickets.filter(function (ticket) { return isLateMinutes(minutesOf(ticket)); })
+function lateTicketsOf_(tickets) {
+  return tickets.filter(function (ticket) { return isLateMinutes(minutesOf(ticket)); })
     .sort(function (a, b) { return minutesOf(b) - minutesOf(a); });
+}
+function lateTableHtml_(late) {
   const showExplain = EXPLAIN_ENABLED || late.some(function (ticket) { return LATE_REASONS[ticket.code]; });
-  let table;
-  if (late.length) {
-    const info = pagedSlice('late', late);
-    table = detailToggleHtml('late') + (detailOpen('late') ?
-      '<div class="table-scroll"><table class="data-table"><thead><tr><th>Mã phiếu</th><th>Nhân viên</th><th>Ngày xử lý</th><th>Thời gian xử lý</th><th>Ngành hàng</th><th>Nội dung phản ánh</th><th>Nội dung xử lý</th>' +
-      (showExplain ? '<th style="min-width:170px">Giải trình</th>' : '') + '</tr></thead><tbody>' +
-      info.rows.map(function (ticket) {
-        const reason = LATE_REASONS[ticket.code];
-        return '<tr><td class="ticket-code">' + esc(ticket.code) + '</td><td>' + esc(canonicalPersonName(ticket.assignee) || '-') + '</td>' +
-          '<td class="nowrap">' + fmtDateTime(ticket.resolvedAt || ticket.createdAt) + '</td>' +
-          '<td class="nowrap"><strong style="color:#dc2626">' + fmtMinutesShort(minutesOf(ticket)) + '</strong></td>' +
-          '<td>' + esc(categoryOfTicket(ticket).label) + '</td>' +
-          '<td class="ticket-type" title="' + esc(effectiveSubject_(ticket)) + '">' + esc(effectiveSubject_(ticket) || '—') + '</td>' +
-          '<td class="ticket-type" title="' + esc(effectiveSolution_(ticket)) + '">' + esc(effectiveSolution_(ticket) || '—') + '</td>' +
-          (showExplain ? '<td>' +
-            (reason ? '<div class="small" style="color:#166534;margin-bottom:4px">' + esc(reason.reason) + '</div>' : '') +
-            '<button type="button" class="btn btn-ghost btn-sm" data-explain-key="' + esc(ticket.code) + '">' + (reason ? 'Sửa' : 'Giải trình') + '</button>' +
-          '</td>' : '') +
-        '</tr>';
-      }).join('') + '</tbody></table></div>' + pagerHtml('late', info) : '');
-  } else {
-    table = '<p class="muted small" style="margin:0">Không có phiếu trễ.</p>';
-  }
+  if (!late.length) return '<p class="muted small" style="margin:0">Không có phiếu trễ.</p>';
+  const info = pagedSlice('late', late);
+  return detailToggleHtml('late') + (detailOpen('late') ?
+    '<div class="table-scroll"><table class="data-table"><thead><tr><th>Mã phiếu</th><th>Nhân viên</th><th>Ngày xử lý</th><th>Thời gian xử lý</th><th>Ngành hàng</th><th>Nội dung phản ánh</th><th>Nội dung xử lý</th>' +
+    (showExplain ? '<th style="min-width:170px">Giải trình</th>' : '') + '</tr></thead><tbody>' +
+    info.rows.map(function (ticket) {
+      const reason = LATE_REASONS[ticket.code];
+      return '<tr><td class="ticket-code">' + esc(ticket.code) + '</td><td>' + esc(canonicalPersonName(ticket.assignee) || '-') + '</td>' +
+        '<td class="nowrap">' + fmtDateTime(ticket.resolvedAt || ticket.createdAt) + '</td>' +
+        '<td class="nowrap"><strong style="color:#dc2626">' + fmtMinutesShort(minutesOf(ticket)) + '</strong></td>' +
+        '<td>' + esc(categoryOfTicket(ticket).label) + '</td>' +
+        '<td class="ticket-type" title="' + esc(effectiveSubject_(ticket)) + '">' + esc(effectiveSubject_(ticket) || '—') + '</td>' +
+        '<td class="ticket-type" title="' + esc(effectiveSolution_(ticket)) + '">' + esc(effectiveSolution_(ticket) || '—') + '</td>' +
+        (showExplain ? '<td>' +
+          (reason ? '<div class="small" style="color:#166534;margin-bottom:4px">' + esc(reason.reason) + '</div>' : '') +
+          '<button type="button" class="btn btn-ghost btn-sm" data-explain-key="' + esc(ticket.code) + '">' + (reason ? 'Sửa' : 'Giải trình') + '</button>' +
+        '</td>' : '') +
+      '</tr>';
+    }).join('') + '</tbody></table></div>' + pagerHtml('late', info) : '');
+}
+function latePanelHtml(late) {
   return '<div class="panel">' +
     '<div class="panel-head"><h3>Phiếu trễ &gt;' + esc(lateLabel()) + '</h3><span class="chip">' + late.length + ' phiếu</span>' +
     '<label class="small" style="margin-left:auto;display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="explainToggle"' + (EXPLAIN_ENABLED ? ' checked' : '') + '> Bật giải trình</label></div>' +
-    table +
+    '<div data-report-slot="late">' + lateTableHtml_(late) + '</div>' +
   '</div>';
 }
 
 // =====================================================================
 // So sánh 2 tháng
 // =====================================================================
-let LAST_ANALYSIS = null;
 function cmpMonthOptions(selected) {
   return dataMonths().map(function (month) {
     return '<option value="' + esc(month) + '"' + (month === selected ? ' selected' : '') + '>' + esc(monthLabel(month)) + '</option>';
@@ -1328,25 +1423,78 @@ function ensureCmp() {
   if (months.indexOf(state.cmp.b) < 0) state.cmp.b = months[1] || months[0] || '';
   if (months.length > 1 && state.cmp.a === state.cmp.b) { state.cmp.a = months[0]; state.cmp.b = months[1]; }
 }
-function compareStats(month) {
-  const list = ((state.data && state.data.tickets) || []).filter(function (ticket) {
-    return String(ticket.resolvedAt || ticket.createdAt || '').slice(0, 7) === month && !EXCLUSIONS[ticket.code];
-  });
-  let late = 0, under = 0, unknown = 0, minSum = 0, minCnt = 0;
-  list.forEach(function (ticket) {
+let LAST_ANALYSIS = null;
+let LAST_REPORT_MODEL = null;
+let REPORT_DATA_REV = 1;
+let REPORT_DATA_TAG = '';
+function reportDataKey() {
+  const data = state.data;
+  if (!data || !Array.isArray(data.tickets)) return 'nodata';
+  if (!data.__reportTag) {
+    try {
+      Object.defineProperty(data, '__reportTag', { value: REPORT_DATA_REV + ':' + String(data.loadedAt || '') + ':' + String(data.source || '') + ':' + data.tickets.length, enumerable: false, configurable: true });
+      REPORT_DATA_REV++;
+    } catch (e) {
+      return String(data.loadedAt || '') + ':' + String(data.source || '') + ':' + data.tickets.length;
+    }
+  }
+  return data.__reportTag;
+}
+function reportModelKey_() {
+  const filters = state.filters || {};
+  return [reportDataKey(), REPORT_CONFIG_REV, filters.month || 'all', filters.type || 'all', filters.sla || 'all'].join('|');
+}
+const REPORT_MODEL_CACHE = new Map();
+const REPORT_MODEL_CACHE_MAX = 4;
+const COMPARE_CACHE = { key: '', html: '' };
+const COMPARE_MONTH_CACHE = new Map();
+function compareMonthData_(month) {
+  const key = reportDataKey() + '|' + REPORT_CONFIG_REV + '|' + month;
+  if (COMPARE_MONTH_CACHE.has(key)) {
+    const hit = COMPARE_MONTH_CACHE.get(key);
+    COMPARE_MONTH_CACHE.delete(key);
+    COMPARE_MONTH_CACHE.set(key, hit);
+    return hit;
+  }
+  const list = (state.data && state.data.tickets) || [];
+  let total = 0, late = 0, under = 0, unknown = 0, minSum = 0, minCnt = 0;
+  const cats = {};
+  for (let i = 0; i < list.length; i++) {
+    const ticket = list[i];
+    const ticketMonth = String(ticket.resolvedAt || ticket.createdAt || '').slice(0, 7);
+    if (ticketMonth !== month) continue;
+    if (EXCLUSIONS[ticket.code]) continue;
+    total++;
     const minutes = minutesOf(ticket);
-    if (minutes < 0) { unknown++; return; }
-    minSum += minutes;
-    minCnt++;
-    if (isLateMinutes(minutes)) late++; else under++;
-  });
-  return { total: list.length, late: late, under: under, unknown: unknown, avg: minCnt ? Math.round(minSum / minCnt) : 0 };
+    if (minutes < 0) unknown++;
+    else {
+      minSum += minutes;
+      minCnt++;
+      if (isLateMinutes(minutes)) late++; else under++;
+    }
+    const label = categoryOfTicket(ticket).label;
+    cats[label] = (cats[label] || 0) + 1;
+  }
+  const result = {
+    stats: { total: total, late: late, under: under, unknown: unknown, avg: minCnt ? Math.round(minSum / minCnt) : 0 },
+    cats: cats
+  };
+  COMPARE_MONTH_CACHE.set(key, result);
+  while (COMPARE_MONTH_CACHE.size > 24) COMPARE_MONTH_CACHE.delete(COMPARE_MONTH_CACHE.keys().next().value);
+  return result;
+}
+function compareStats(month) {
+  return compareMonthData_(month).stats;
 }
 function compareChartsHtml() {
   const a = state.cmp.a, b = state.cmp.b;
   if (!a || !b) return '<p class="muted small" style="margin:0">Cần dữ liệu để so sánh.</p>';
-  const A = compareStats(a);
-  const B = compareStats(b);
+  const cacheKey = reportDataKey() + '|' + REPORT_CONFIG_REV + '|' + a + '|' + b;
+  if (COMPARE_CACHE.key === cacheKey) return COMPARE_CACHE.html;
+  const dataA = compareMonthData_(a);
+  const dataB = compareMonthData_(b);
+  const A = dataA.stats;
+  const B = dataB.stats;
   const series = [{ name: monthLabel(a), color: '#2563eb' }, { name: monthLabel(b), color: '#f59e0b' }];
   const metricGroups = [
     { label: 'Tổng phiếu', values: [A.total, B.total] },
@@ -1355,24 +1503,20 @@ function compareChartsHtml() {
     { label: 'Không xác định', values: [A.unknown, B.unknown] },
     { label: 'TB phút', values: [A.avg, B.avg] }
   ];
-  const catA = {}, catB = {};
-  ((state.data && state.data.tickets) || []).forEach(function (ticket) {
-    if (EXCLUSIONS[ticket.code]) return;
-    const key = String(ticket.resolvedAt || ticket.createdAt || '').slice(0, 7);
-    const label = categoryOfTicket(ticket).label;
-    if (key === a) catA[label] = (catA[label] || 0) + 1;
-    if (key === b) catB[label] = (catB[label] || 0) + 1;
-  });
+  const catA = dataA.cats, catB = dataB.cats;
   const catGroups = Object.keys(Object.assign({}, catA, catB))
     .map(function (name) { return { label: name, values: [catA[name] || 0, catB[name] || 0] }; })
     .filter(function (group) { return group.values[0] + group.values[1] > 0; })
     .sort(function (x, y) { return (y.values[0] + y.values[1]) - (x.values[0] + x.values[1]); });
   const summary = monthLabel(a) + ': ' + A.total.toLocaleString('vi-VN') + ' phiếu · TB ' + fmtMinutesShort(A.avg) + ' · trễ ' + A.late +
     '  —  ' + monthLabel(b) + ': ' + B.total.toLocaleString('vi-VN') + ' phiếu · TB ' + fmtMinutesShort(B.avg) + ' · trễ ' + B.late;
-  return '<div class="charts-grid" style="margin-bottom:0">' +
+  const html = '<div class="charts-grid" style="margin-bottom:0">' +
     '<div><h4>Chỉ số chung</h4>' + columnChartSvg(metricGroups, series) + '<p class="small muted" style="margin:4px 0 0">' + esc(summary) + '</p></div>' +
     '<div><h4>Ngành hàng</h4>' + columnChartSvg(catGroups, series) + '</div>' +
   '</div>';
+  COMPARE_CACHE.key = cacheKey;
+  COMPARE_CACHE.html = html;
+  return html;
 }
 
 // =====================================================================
