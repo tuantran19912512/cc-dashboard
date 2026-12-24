@@ -310,6 +310,9 @@
     startPresence();
     // Nhân sự team lấy từ Quản lý nhân sự (hrEmployees) dùng chung cho báo cáo ticket.
     if (typeof hrLoadEmployees === 'function') hrLoadEmployees().then(function () { if (state.page === 'ticket') renderReportBody(); }).catch(function () {});
+    // Tự động tải dữ liệu năm hiện tại từ Firebase cho mọi tài khoản.
+    if (!state.data) window.__autoYearDone = false;
+    refreshDriveYearOptions();
   }
 
   // =====================================================================
@@ -339,6 +342,11 @@
     const nav = $('#sideNav');
     if (nav) nav.classList.toggle('collapsed', !NAV_OPEN);
     document.body.classList.toggle('nav-collapsed', !NAV_OPEN);
+  }
+  function isAdminView(session) {
+    if (state.previewAsStaff) return false;
+    const s = session || state.session || {};
+    return s.role === 'admin';
   }
   function isStaffView(session) {
     if (state.previewAsStaff) return true;
@@ -425,6 +433,7 @@
   function handleNavAction(action, target) {
     const staffBlocked = ['cc', 'bookmarklet', 'kwOpen', 'kwClose', 'sources', 'settings', 'exportReport', 'csv', 'jsonExport'];
     if (staffBlocked.indexOf(action) >= 0 && isStaffView()) return;
+    if ((action === 'driveLoad' || action === 'driveSave') && !isAdminView()) return;
     if (action === 'page') { setPage(target); return; }
     if (action === 'scroll') {
       // Đang ở trang khác thì mở trang báo cáo trước rồi cuộn tới mục.
@@ -536,20 +545,30 @@
     return metaRef.get().then(function (meta) {
       if (!meta.exists) throw new Error('Không tìm thấy dữ liệu năm ' + year + '.');
       const chunkCount = Number(meta.data().chunks || 0);
-      const parts = [];
+      const parts = new Array(chunkCount);
+      if (!chunkCount) return {};
+      let done = 0;
       let chain = Promise.resolve();
-      for (let i = 0; i < chunkCount; i++) {
-        (function (index) {
+      const batchSize = 12;
+      for (let start = 0; start < chunkCount; start += batchSize) {
+        (function (from) {
           chain = chain.then(function () {
-            return metaRef.collection('chunks').doc(String(index)).get().then(function (chunk) {
-              if (chunk.exists) parts.push(chunk.data().data || '');
-              if (progress) {
-                const pct = chunkCount ? Math.round((index + 1) / chunkCount * 100) : 100;
-                progress.update('Đang tải năm ' + year + ': ' + (index + 1) + ' / ' + chunkCount + ' khúc (' + pct + '%)...', pct);
-              }
-            });
+            const jobs = [];
+            for (let index = from; index < Math.min(from + batchSize, chunkCount); index++) {
+              (function (i) {
+                jobs.push(metaRef.collection('chunks').doc(String(i)).get().then(function (chunk) {
+                  if (chunk.exists) parts[i] = chunk.data().data || '';
+                  done++;
+                  if (progress) {
+                    const pct = Math.round(done / chunkCount * 100);
+                    progress.update('Đang tải năm ' + year + ': ' + done + ' / ' + chunkCount + ' khúc (' + pct + '%)...', pct);
+                  }
+                }));
+              })(index);
+            }
+            return Promise.all(jobs);
           });
-        })(i);
+        })(start);
       }
       return chain.then(function () { return JSON.parse(parts.join('') || '{}'); });
     });
@@ -602,11 +621,12 @@
     if (!DRIVE_YEARS_CACHE || !DRIVE_YEARS_CACHE.length) return;
     const currentYear = String(new Date().getFullYear());
     const select = $('#driveYearQuick');
-    const found = DRIVE_YEARS_CACHE.filter(function (file) { return String(file.year) === currentYear; })[0];
+    const found = DRIVE_YEARS_CACHE.filter(function (file) { return String(file.year) === currentYear; })[0] || DRIVE_YEARS_CACHE[0];
     if (found) {
+      const year = String(found.year);
       window.__autoYearDone = true;
-      if (select) select.value = currentYear;
-      loadDriveYear(currentYear);
+      if (select) select.value = year;
+      loadDriveYear(year);
     } else if (select && !select.value) {
       select.value = DRIVE_YEARS_CACHE[0].year;
     }

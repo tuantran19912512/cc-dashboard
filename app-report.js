@@ -685,18 +685,27 @@ function radarChartSvg(items, color) {
 // Trang danh sách toàn bộ phiếu CC (50/trang)
 // =====================================================================
 function ticketDataPageHtml() {
-  return '<div class="page-head"><div><span class="eyebrow">Ticket</span>' +
-      '<h1>Danh sách phiếu</h1>' +
-      '<p class="muted small" style="margin:0">Chọn năm để xem danh sách ticket - các chức năng thống kê dựa vào danh sách này (50 phiếu/trang).</p></div>' +
-      '<div class="page-head-actions">' +
+  const yearPicker = isAdminView()
+    ? '<div class="page-head-actions">' +
         '<div class="filter-field"><label for="ticketDataYear">Năm dữ liệu</label>' +
           '<select id="ticketDataYear" class="select" style="min-width:170px"><option value="">(chọn năm)</option></select></div>' +
         '<button type="button" class="btn btn-primary" id="ticketDataYearLoad">📂 Tải năm</button>' +
-      '</div></div>' +
+      '</div>'
+    : '';
+  return '<div class="page-head"><div><span class="eyebrow">Ticket</span>' +
+      '<h1>Danh sách phiếu</h1>' +
+      '<p class="muted small" style="margin:0">' + (isAdminView() ? 'Chọn năm để xem danh sách ticket - các chức năng thống kê dựa vào danh sách này' : 'Danh sách ticket năm hiện tại - các chức năng thống kê dựa vào danh sách này') + ' (50 phiếu/trang).</p></div>' +
+      yearPicker +
+    '</div>' +
     '<div id="ticketDataBody"></div>';
 }
 function ticketDataPageBind() {
   const yearSelect = document.getElementById('ticketDataYear');
+  const loadBtn = document.getElementById('ticketDataYearLoad');
+  if (!yearSelect || !loadBtn) {
+    renderTicketDataTable();
+    return;
+  }
   function fillYearOptions() {
     const years = {};
     (DRIVE_YEARS_CACHE || []).forEach(function (item) { years[item.year] = true; });
@@ -712,16 +721,13 @@ function ticketDataPageBind() {
   }
   listDataYears().then(function (files) { DRIVE_YEARS_CACHE = files || []; fillYearOptions(); }).catch(fillYearOptions);
   fillYearOptions();
-  if (yearSelect) {
-    yearSelect.addEventListener('change', function () {
-      state.ticketDataYear = yearSelect.value;
-      state.filters.month = yearSelect.value || 'all';
-      renderTicketDataTable();
-    });
-  }
-  const loadBtn = document.getElementById('ticketDataYearLoad');
-  if (loadBtn) loadBtn.addEventListener('click', function () {
-    const year = yearSelect ? yearSelect.value : '';
+  yearSelect.addEventListener('change', function () {
+    state.ticketDataYear = yearSelect.value;
+    state.filters.month = yearSelect.value || 'all';
+    renderTicketDataTable();
+  });
+  loadBtn.addEventListener('click', function () {
+    const year = yearSelect.value;
     if (!year) { toast('Chưa có dữ liệu năm nào.', 'warn'); return; }
     state.ticketDataYear = year;
     state.filters.month = year;
@@ -802,7 +808,7 @@ function ticketLoadPageHtml() {
         '<button type="button" class="btn btn-secondary" id="ticketLoadFile">⬇ Chọn file...</button>' +
         '<form id="ccFileForm" class="hidden"><input type="file" id="ccFileInput" name="ccFile" accept=".xlsx,.csv,.json"></form>' +
       '</div>' +
-      '<div class="chart-card">' +
+      (isAdminView() ? '<div class="chart-card">' +
         '<div class="chart-head"><h3>3. Dữ liệu đã lưu trên Firebase</h3></div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">' +
           '<div class="filter-field" style="flex:1"><label for="driveYearQuick">Năm</label>' +
@@ -810,7 +816,7 @@ function ticketLoadPageHtml() {
           '<button type="button" class="btn btn-primary" id="driveLoadQuick">📂 Tải năm</button>' +
           '<button type="button" class="btn btn-secondary" id="driveSaveQuick">💾 Lưu dữ liệu đang có</button>' +
         '</div>' +
-      '</div>' +
+      '</div>' : '') +
       '<div class="chart-card">' +
         '<div class="chart-head"><h3>Dữ liệu đang mở</h3></div>' +
         '<div id="ticketLoadStatus" class="small">' + ticketLoadStatusHtml() + '</div>' +
@@ -1747,12 +1753,15 @@ function loadDriveYear(year) {
     const incoming = (payload.tickets || []).map(normalizeTicket).filter(Boolean);
     const merged = mergeTickets(state.data ? state.data.tickets : [], incoming);
     state.data = { loadedAt: new Date().toISOString(), source: 'drive', tickets: merged.tickets };
+    if (!state.ticketDataYear) state.ticketDataYear = year;
     state.filters.month = latestMonthOfData();
     state.filters.type = 'all';
     const monthSelect = $('#monthSelect');
     if (monthSelect) monthSelect.innerHTML = monthOptions(state.filters.month);
     const typeSelect = $('#typeSelect');
     if (typeSelect) typeSelect.innerHTML = typeOptionsHtml();
+    const nav = $('#sideNav');
+    if (nav && typeof sideNavHtml === 'function') nav.innerHTML = sideNavHtml(state.session || {});
     renderReportBody();
     updateActionButtons();
     progress.close();
