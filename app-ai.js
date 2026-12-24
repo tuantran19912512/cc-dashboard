@@ -9,7 +9,7 @@ const AI_CONFIG_DEFAULTS = {
   workerUrl: '',
   systemPrompt: ''
 };
-const AI_MODEL_SUGGESTIONS = ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+const AI_MODEL_SUGGESTIONS = ['gemini-3.8-flash'];
 const AI_MAX_HISTORY = 16;
 
 function normalizeAiConfig_(raw) {
