@@ -1039,7 +1039,7 @@ function renderReport() {
   } else {
     hrPageBind(state.page);
   }
-  if (typeof renderAiAssistant === 'function') renderAiAssistant();
+  
 }
 
 function updateActionButtons() {
