@@ -866,11 +866,11 @@ function ticketPageHtml() {
       '<div><span class="eyebrow">Báo cáo</span>' +
         '<h1>Tổng hợp ticket hỗ trợ kỹ thuật</h1>' +
         '<p class="muted small" style="margin:0">Chọn tháng/năm, loại phiếu rồi tải dữ liệu từ CC.</p></div>' +
-      '<div class="page-head-actions">' +
+      (isStaffView() ? '' : '<div class="page-head-actions">' +
         '<button type="button" class="btn btn-secondary" id="exportCsvBtn" disabled>⬇ Xuất CSV</button>' +
         '<button type="button" class="btn btn-secondary" id="exportJsonBtn" disabled>⬇ Xuất JSON</button>' +
         '<button type="button" class="btn btn-secondary" id="exportReportBtn">🖨 Xuất báo cáo</button>' +
-      '</div>' +
+      '</div>') +
     '</div>' +
     '<section class="filter-card">' +
       '<div class="filter-field"><label for="monthSelect">Tháng dữ liệu</label>' +
@@ -923,9 +923,14 @@ function renderReport() {
     $('#monthSelect').addEventListener('change', function (event) { state.filters.month = event.target.value; renderReportBody(); });
     $('#typeSelect').addEventListener('change', function (event) { state.filters.type = event.target.value; renderReportBody(); });
     $('#slaSelect').addEventListener('change', function (event) { state.filters.sla = event.target.value; renderReportBody(); });
-    $('#exportCsvBtn').addEventListener('click', exportCsv);
-    $('#exportJsonBtn').addEventListener('click', exportJson);
-    $('#exportReportBtn').addEventListener('click', openExportDialog);
+    if (!isStaffView()) {
+      const csvBtn = $('#exportCsvBtn');
+      const jsonBtn = $('#exportJsonBtn');
+      const reportBtn = $('#exportReportBtn');
+      if (csvBtn) csvBtn.addEventListener('click', exportCsv);
+      if (jsonBtn) jsonBtn.addEventListener('click', exportJson);
+      if (reportBtn) reportBtn.addEventListener('click', openExportDialog);
+    }
   }
 
 
@@ -1487,6 +1492,7 @@ function csvCell(value) {
   return '"' + String(value === null || value === undefined ? '' : value).replace(/"/g, '""') + '"';
 }
 function exportCsv() {
+  if (isStaffView()) return;
   const tickets = filteredTickets();
   const rows = [['Mã phiếu', 'Loại phiếu', 'Ngành hàng', 'Trạng thái', 'Nhân viên', 'Ngày tạo', 'Thời gian xử lý (h)']]
     .concat(tickets.map(function (ticket) {
@@ -1498,6 +1504,7 @@ function exportCsv() {
   toast('Đã xuất CSV.', 'ok');
 }
 function exportJson() {
+  if (isStaffView()) return;
   const payload = { month: state.filters.month, type: state.filters.type, exportedAt: new Date().toISOString(), tickets: filteredTickets() };
   downloadTextFile('bao-cao-cc-' + stamp() + '.json', 'application/json;charset=utf-8', JSON.stringify(payload, null, 2));
   toast('Đã xuất JSON.', 'ok');

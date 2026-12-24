@@ -367,12 +367,14 @@
         { label: '🏆 Tính thưởng', action: 'scroll', target: 'bonus' },
         { label: '📈 So sánh 2 tháng', action: 'scroll', target: 'compare' });
     }
-    ticketItems.push({ subtitle: 'Cấu hình' },
-      { label: '🔑 Từ khóa mở phiếu', action: 'kwOpen' },
-      { label: '🔑 Từ khóa đóng phiếu', action: 'kwClose' },
-      { label: '🏷 Nguồn nhận', action: 'sources' },
-      { label: '⚙ Công cụ báo cáo', action: 'settings' },
-      { label: '🖨 Xuất báo cáo (PDF/XLS/JPEG)', action: 'exportReport' });
+    if (!staffView) {
+      ticketItems.push({ subtitle: 'Cấu hình' },
+        { label: '🔑 Từ khóa mở phiếu', action: 'kwOpen' },
+        { label: '🔑 Từ khóa đóng phiếu', action: 'kwClose' },
+        { label: '🏷 Nguồn nhận', action: 'sources' },
+        { label: '⚙ Công cụ báo cáo', action: 'settings' },
+        { label: '🖨 Xuất báo cáo (PDF/XLS/JPEG)', action: 'exportReport' });
+    }
 
     const groups = [
       { title: 'Tổng quan', key: 'home', items: [ { label: '🏠 Trang chủ', action: 'page', target: 'home' } ] },
@@ -421,7 +423,8 @@
     renderReport();
   }
   function handleNavAction(action, target) {
-    if ((action === 'cc' || action === 'bookmarklet') && isStaffView()) return;
+    const staffBlocked = ['cc', 'bookmarklet', 'kwOpen', 'kwClose', 'sources', 'settings', 'exportReport', 'csv', 'jsonExport'];
+    if (staffBlocked.indexOf(action) >= 0 && isStaffView()) return;
     if (action === 'page') { setPage(target); return; }
     if (action === 'scroll') {
       // Đang ở trang khác thì mở trang báo cáo trước rồi cuộn tới mục.
