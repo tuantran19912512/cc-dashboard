@@ -224,10 +224,31 @@ function teamNames() {
   if (hrActive.length) return hrActive;
   return EMPLOYEES.filter(function (emp) { return !emp.endDate; }).map(function (emp) { return emp.name; }).filter(Boolean);
 }
+function canonicalPersonName(name) {
+  const raw = String(name || '').trim();
+  if (!raw) return raw;
+  const match = raw.match(/^(.*?)\s*\((\d+)\)\s*$/);
+  if (!match) return raw;
+  const baseNorm = normVi(match[1]);
+  const code = match[2];
+  const lists = [];
+  if (typeof HR_EMPLOYEES !== 'undefined' && HR_EMPLOYEES) lists.push(HR_EMPLOYEES);
+  if (EMPLOYEES) lists.push(EMPLOYEES);
+  for (let l = 0; l < lists.length; l++) {
+    const list = lists[l] || [];
+    for (let i = 0; i < list.length; i++) {
+      const emp = list[i] || {};
+      if (normVi(emp.name) !== baseNorm) continue;
+      const empCode = String(emp.code || emp.empCode || '').trim();
+      if (empCode && empCode === code) return String(emp.name || '').trim();
+    }
+  }
+  return raw;
+}
 function inTeam(name) {
   const team = teamNames();
   if (!team.length) return true;
-  const n = normVi(name);
+  const n = normVi(canonicalPersonName(name));
   if (!n) return false;
   return team.some(function (member) { const m = normVi(member); return !!m && (n === m || n.indexOf(m + ' ') === 0); });
 }
@@ -252,7 +273,7 @@ function isManager(name) {
 // =====================================================================
 function computeAutoAnalysis(tickets) {
   const employeeNames = {};
-  tickets.forEach(function (ticket) { const name = String(ticket.assignee || '').trim(); if (name) employeeNames[name] = true; });
+  tickets.forEach(function (ticket) { const name = canonicalPersonName(ticket.assignee); if (name) employeeNames[name] = true; });
 
   const catCount = CC_CATEGORIES.map(function () { return { total: 0, late: 0 }; });
   catCount.push({ total: 0, late: 0 });
@@ -263,7 +284,7 @@ function computeAutoAnalysis(tickets) {
   const counted = { total: 0, late: 0, under1h: 0, unknown: 0, minutesSum: 0, minutesCnt: 0 };
 
   tickets.forEach(function (ticket) {
-    const person = String(ticket.assignee || '').trim() || '(không rõ)';
+    const person = canonicalPersonName(ticket.assignee) || '(không rõ)';
     const ex = EXCLUSIONS[ticket.code];
     if (ex) { excludedList.push({ code: ticket.code, person: person, reason: ex.reason || '' }); return; }
     const personInTeam = inTeam(person);
@@ -287,7 +308,7 @@ function computeAutoAnalysis(tickets) {
     catEntry.total++;
     if (late) catEntry.late++;
 
-    const creator = String(ticket.creator || '').trim();
+    const creator = canonicalPersonName(ticket.creator);
     const subjectText = String(effectiveSubject_(ticket) || '').trim();
     if (cat.reflectIdx < 0 && creator && employeeNames[creator] && inTeam(creator) && subjectText) {
       const pts = deductPoints('nghiepvu');
@@ -739,8 +760,8 @@ function renderTicketDataTable() {
         '<td class="nowrap">' + fmtDateTime(ticket.resolvedAt) + '</td>' +
         '<td class="nowrap">' + (minutes < 0 ? '—' : esc(fmtMinutesShort(minutes))) + '</td>' +
         '<td>' + esc(categoryOfTicket(ticket).label) + '</td>' +
-        '<td>' + esc(ticket.assignee || '') + '</td>' +
-        '<td>' + esc(ticket.creator || '') + '</td>' +
+        '<td>' + esc(canonicalPersonName(ticket.assignee)) + '</td>' +
+        '<td>' + esc(canonicalPersonName(ticket.creator)) + '</td>' +
         '<td>' + esc(sourceOfTicket(ticket) || '') + '</td>' +
         '<td>' + esc((STATUS_META[ticket.status] || {}).label || ticket.status) + '</td>' +
         '<td class="ticket-type" title="' + esc(effectiveSubject_(ticket)) + '">' + esc(effectiveSubject_(ticket) || '') + '</td>' +
@@ -1254,7 +1275,7 @@ function latePanelHtml(tickets) {
       (showExplain ? '<th style="min-width:170px">Giải trình</th>' : '') + '</tr></thead><tbody>' +
       info.rows.map(function (ticket) {
         const reason = LATE_REASONS[ticket.code];
-        return '<tr><td class="ticket-code">' + esc(ticket.code) + '</td><td>' + esc(ticket.assignee || '—') + '</td>' +
+        return '<tr><td class="ticket-code">' + esc(ticket.code) + '</td><td>' + esc(canonicalPersonName(ticket.assignee) || '-') + '</td>' +
           '<td class="nowrap">' + fmtDateTime(ticket.resolvedAt || ticket.createdAt) + '</td>' +
           '<td class="nowrap"><strong style="color:#dc2626">' + fmtMinutesShort(minutesOf(ticket)) + '</strong></td>' +
           '<td>' + esc(categoryOfTicket(ticket).label) + '</td>' +
