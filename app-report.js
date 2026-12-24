@@ -888,6 +888,10 @@ function ticketPageHtml() {
     '<div id="reportBody"></div>';
 }
 function renderReport() {
+  if (typeof isStaffView === 'function' && isStaffView() && state.page === 'ticket-load') {
+    state.page = 'home';
+    try { localStorage.setItem('ccPage_v2', state.page); } catch (e) {}
+  }
   const session = state.session || {};
   document.body.classList.toggle('nav-collapsed', !NAV_OPEN);
   $('#app').innerHTML =

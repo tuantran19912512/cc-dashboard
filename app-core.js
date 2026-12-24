@@ -340,14 +340,25 @@
     if (nav) nav.classList.toggle('collapsed', !NAV_OPEN);
     document.body.classList.toggle('nav-collapsed', !NAV_OPEN);
   }
+  function isStaffView(session) {
+    if (state.previewAsStaff) return true;
+    const s = session || state.session || {};
+    const role = s.role || 'viewer';
+    return role !== 'admin' && role !== 'manager';
+  }
   function sideNavHtml(session) {
+    const staffView = isStaffView(session);
     const hasData = !!(state.data && state.data.tickets && state.data.tickets.length);
     const ticketItems = [
       { subtitle: 'Dữ liệu' },
-      { label: '📋 Danh sách phiếu', action: 'page', target: 'ticket-data' },
-      { label: '⬇ Nhập file CC (Excel/CSV/JSON)', action: 'cc' },
-      { label: '⚡ Bookmarklet CC', action: 'bookmarklet' },
+      { label: '📋 Danh sách phiếu', action: 'page', target: 'ticket-data' }
     ];
+    if (!staffView) {
+      ticketItems.push(
+        { label: '⬇ Nhập file CC (Excel/CSV/JSON)', action: 'cc' },
+        { label: '⚡ Bookmarklet CC', action: 'bookmarklet' }
+      );
+    }
     if (hasData) {
       ticketItems.push({ subtitle: 'Báo cáo' },
         { label: '📊 Báo cáo ticket', action: 'page', target: 'ticket' },
@@ -410,6 +421,7 @@
     renderReport();
   }
   function handleNavAction(action, target) {
+    if ((action === 'cc' || action === 'bookmarklet') && isStaffView()) return;
     if (action === 'page') { setPage(target); return; }
     if (action === 'scroll') {
       // Đang ở trang khác thì mở trang báo cáo trước rồi cuộn tới mục.
