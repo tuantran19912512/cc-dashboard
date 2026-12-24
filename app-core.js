@@ -492,12 +492,12 @@
     }, 1500);
   }
   function collectConfig() {
-    return {
-      keywordLists: KEYWORD_LISTS, employees: EMPLOYEES, sourceGroups: SOURCE_GROUPS, settings: SETTINGS,
-      exclusions: EXCLUSIONS, conduct: CONDUCT, lateReasons: LATE_REASONS, explainEnabled: EXPLAIN_ENABLED,
-      overrides: OVERRIDES, permissions: (typeof HR_PERMISSIONS !== 'undefined' ? HR_PERMISSIONS : null),
-      aiConfig: (typeof getAiConfigForSync === 'function' ? getAiConfigForSync() : undefined),
-      savedAt: new Date().toISOString()
+  return {
+    keywordLists: KEYWORD_LISTS, employees: EMPLOYEES, sourceGroups: SOURCE_GROUPS, settings: SETTINGS,
+    exclusions: EXCLUSIONS, conduct: CONDUCT, lateReasons: LATE_REASONS, explainEnabled: EXPLAIN_ENABLED,
+    overrides: OVERRIDES, permissions: (typeof HR_PERMISSIONS !== 'undefined' ? HR_PERMISSIONS : null),
+    aiConfig: (typeof getAiConfigForSync === 'function' ? getAiConfigForSync() : undefined),
+    savedAt: new Date().toISOString()
     };
   }
   function applyConfig(cfg) {
@@ -514,7 +514,7 @@
       if (cfg.explainEnabled !== undefined) saveExplainEnabled(!!cfg.explainEnabled);
       if (cfg.overrides) saveOverrides(cfg.overrides);
       if (cfg.permissions && typeof setPermissions === 'function') setPermissions(cfg.permissions);
-      if (cfg.aiConfig && typeof applyAiConfigFromServer === 'function') applyAiConfigFromServer(cfg.aiConfig);
+      
     } finally { CONFIG_APPLYING = false; }
   }
   function syncConfigFromServer() {
