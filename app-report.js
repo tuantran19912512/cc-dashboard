@@ -980,6 +980,10 @@ function renderReport() {
     state.page = 'home';
     try { localStorage.setItem('ccPage_v2', state.page); } catch (e) {}
   }
+  if (state.page === 'admin-ai' && typeof isAdminView === 'function' && !isAdminView()) {
+    state.page = 'home';
+    try { localStorage.setItem('ccPage_v2', state.page); } catch (e) {}
+  }
   const session = state.session || {};
   document.body.classList.toggle('nav-collapsed', !NAV_OPEN);
   $('#app').innerHTML =
@@ -999,7 +1003,7 @@ function renderReport() {
       '</div>' +
     '</div></header>' +
     '<main class="report-main">' +
-      (state.page === 'ticket' ? ticketPageHtml() : state.page === 'ticket-load' ? ticketLoadPageHtml() : state.page === 'ticket-data' ? ticketDataPageHtml() : state.page === 'home' ? homePageHtml() : hrPageHtml(state.page)) +
+      (state.page === 'ticket' ? ticketPageHtml() : state.page === 'ticket-load' ? ticketLoadPageHtml() : state.page === 'ticket-data' ? ticketDataPageHtml() : state.page === 'admin-ai' ? (typeof aiAdminPageHtml === 'function' ? aiAdminPageHtml() : '') : state.page === 'home' ? homePageHtml() : hrPageHtml(state.page)) +
     '</main>' +
     '</div></div>';
 
@@ -1030,9 +1034,12 @@ function renderReport() {
     ticketLoadPageBind();
   } else if (state.page === 'ticket-data') {
     ticketDataPageBind();
+  } else if (state.page === 'admin-ai') {
+    if (typeof aiAdminPageBind === 'function') aiAdminPageBind();
   } else {
     hrPageBind(state.page);
   }
+  if (typeof renderAiAssistant === 'function') renderAiAssistant();
 }
 
 function updateActionButtons() {

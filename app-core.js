@@ -267,6 +267,7 @@
     if (!email) $('#loginSignIn').addEventListener('click', signInWithGoogle);
     else if (allowed) $('#loginContinue').addEventListener('click', enterReport);
     else $('#loginSwitch').addEventListener('click', signOutGoogle);
+    if (typeof hideAiAssistant === 'function') hideAiAssistant();
   }
 
   // Ai đang truy cập trang: ghi nhịp tim vào Firestore, hiện danh sách người xem gần đây.
@@ -409,7 +410,8 @@
         { label: '📜 Quy tắc xếp lịch', action: 'page', target: 'hr-rules' }
       ]) },
       { title: 'Quản trị', key: 'admin', perm: 'menu_admin', items: (session.role === 'admin' ? [
-        { label: '🔐 Người dùng truy cập', action: 'page', target: 'admin-users' }
+        { label: '🔐 Người dùng truy cập', action: 'page', target: 'admin-users' },
+        { label: '🤖 Quản lý AI Assistant', action: 'page', target: 'admin-ai' }
       ] : []) },
       { title: 'Thống kê phiếu KT online', key: 'ticket', perm: 'menu_ticket', items: ticketItems }
     ];
@@ -493,7 +495,9 @@
     return {
       keywordLists: KEYWORD_LISTS, employees: EMPLOYEES, sourceGroups: SOURCE_GROUPS, settings: SETTINGS,
       exclusions: EXCLUSIONS, conduct: CONDUCT, lateReasons: LATE_REASONS, explainEnabled: EXPLAIN_ENABLED,
-      overrides: OVERRIDES, permissions: (typeof HR_PERMISSIONS !== 'undefined' ? HR_PERMISSIONS : null), savedAt: new Date().toISOString()
+      overrides: OVERRIDES, permissions: (typeof HR_PERMISSIONS !== 'undefined' ? HR_PERMISSIONS : null),
+      aiConfig: (typeof getAiConfigForSync === 'function' ? getAiConfigForSync() : undefined),
+      savedAt: new Date().toISOString()
     };
   }
   function applyConfig(cfg) {
@@ -510,6 +514,7 @@
       if (cfg.explainEnabled !== undefined) saveExplainEnabled(!!cfg.explainEnabled);
       if (cfg.overrides) saveOverrides(cfg.overrides);
       if (cfg.permissions && typeof setPermissions === 'function') setPermissions(cfg.permissions);
+      if (cfg.aiConfig && typeof applyAiConfigFromServer === 'function') applyAiConfigFromServer(cfg.aiConfig);
     } finally { CONFIG_APPLYING = false; }
   }
   function syncConfigFromServer() {
