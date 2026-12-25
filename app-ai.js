@@ -6,17 +6,17 @@ const AI_CONFIG_STORAGE = 'ccAiConfig_v1';
 const AI_CHAT_STORAGE = 'ccAiChat_v1';
 const AI_MODEL_SUGGESTIONS = [
   { id: 'gemini-3.8-flash', label: 'gemini-3.8-flash (khuyên dùng)' },
-  { id: 'gemini-2.5-flash', label: 'gemini-2.5-flash' },
-  { id: 'gemini-2.5-flash-lite', label: 'gemini-2.5-flash-lite' },
-  { id: 'gemini-2.0-flash', label: 'gemini-2.0-flash' },
-  { id: 'gemini-2.0-flash-lite', label: 'gemini-2.0-flash-lite' }
+  { id: 'gemini-3.5-flash', label: 'gemini-3.5-flash' },
+  { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite' },
+  { id: 'gemini-3.6-flash', label: 'gemini-3.6-flash' },
+  { id: 'gemini-3.7-flash', label: 'gemini-3.7-flash' }
 ];
 const AI_MODEL_CUSTOM_VALUE = '__custom__';
 const AI_MAX_HISTORY = 16;
 const AI_MAX_MESSAGE_CHARS = 4000;
 const AI_DEFAULT_CONFIG = {
   enabled: true,
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.8-flash',
   workerUrl: AI_WORKER_URL,
   systemPrompt: ''
 };
@@ -673,7 +673,7 @@ function aiAdminPageHtml() {
           '<label class="small" for="aiCfgModel">Model Gemini</label>' +
           '<select id="aiCfgModel">' + aiModelOptionsHtml_(cfg.model) + '</select>' +
           '<div id="aiCfgModelCustomWrap" hidden>' +
-            '<input type="text" id="aiCfgModelCustom" autocomplete="off" spellcheck="false" placeholder="Nhập tên model khác, VD: gemini-2.5-flash" style="margin-top:6px">' +
+            '<input type="text" id="aiCfgModelCustom" autocomplete="off" spellcheck="false" placeholder="Nhập tên model khác, VD: gemini-3.8-flash" style="margin-top:6px">' +
           '</div>' +
           '<span class="small muted">Chọn model trong danh sách hoặc chọn “Khác (tự nhập)…” để nhập tên model khác.</span>' +
         '</div>' +
@@ -722,7 +722,7 @@ function aiAdminPageHtml() {
       '<div class="panel-head"><h3>📘 Hướng dẫn nhanh</h3></div>' +
       '<ol class="ai-cfg-notes">' +
         '<li><strong>Bước 1 - Worker:</strong> triển khai Worker trong thư mục <code>worker/</code> (<code>wrangler deploy</code>) rồi dán URL Worker vào mục Cấu hình chung.</li>' +
-        '<li><strong>Bước 2 - Model:</strong> chọn model Gemini (mặc định <code>gemini-2.5-flash</code>). Worker đọc model từ Firestore mỗi lần chat; nếu model lỗi 400/404 sẽ tự thử model dự phòng.</li>' +
+        '<li><strong>Bước 2 - Model:</strong> chọn model Gemini (mặc định <code>gemini-3.8-flash</code>). Worker đọc model từ Firestore mỗi lần chat; nếu model lỗi 400/404 sẽ tự thử model dự phòng.</li>' +
         '<li><strong>Bước 3 - API key:</strong> dán Gemini API key ở mục trên rồi bấm <strong>Lưu API key Gemini</strong>. Key nằm trong Cloudflare KV binding <code>AI_CONFIG</code> (khóa <code>geminiApiKey</code>).</li>' +
         '<li><strong>Bước 4 - Kiểm tra:</strong> bấm <strong>Kiểm tra kết nối &amp; thử chat</strong>; khi thành công, mở Trợ lý AI ở góc dưới bên phải dashboard.</li>' +
         '<li><strong>Lưu ý:</strong> Người dùng phải đăng nhập bằng tài khoản công ty (@phongvu-care.vn / @phongvu.vn) đã được cấp quyền trong <em>Người dùng truy cập</em> mới chat được.</li>' +
