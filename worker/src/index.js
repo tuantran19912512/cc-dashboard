@@ -298,7 +298,7 @@ async function callGeminiOnce_(model, contents, context, env, config) {
   if (!res.ok) {
     const upstream = data && data.error ? String(data.error.message || '') : '';
     let message = 'Gemini API báo lỗi (' + res.status + ').';
-    if (res.status === 429) message = 'Gemini đang hết hạn mức hoặc giới hạn tần suất (429). Thử lại sau ít phút.';
+    if (res.status === 429) message = 'Gemini ' + model + ' vượt hạn mức hoặc giới hạn tần suất (429). Thử lại sau ít phút.';
     else if (res.status === 400 || res.status === 404) message = 'Model Gemini chưa khả dụng hoặc yêu cầu không hợp lệ (' + res.status + ').';
     else if (res.status === 401 || res.status === 403) message = 'GEMINI_API_KEY không hợp lệ hoặc không có quyền gọi Gemini API.';
     return { ok: false, status: res.status, code: 'gemini_error', message: message, detail: upstream.slice(0, 300) };
@@ -315,7 +315,7 @@ async function callGeminiOnce_(model, contents, context, env, config) {
 
 async function callGemini(contents, context, env, shared) {
   const config = shared || { model: env.GEMINI_MODEL || DEFAULT_MODEL, systemPrompt: '' };
-  const preferred = String(config.model || env.GEMINI_MODEL || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
+  const preferred = config.source === 'env' ? DEFAULT_MODEL : (String(config.model || DEFAULT_MODEL).trim() || DEFAULT_MODEL);
   const candidateModels = [preferred].concat(DEFAULT_FREE_MODELS.filter(function (m) { return m !== preferred; }));
   let lastError = null;
   for (let i = 0; i < candidateModels.length; i++) {
