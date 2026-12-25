@@ -5,7 +5,7 @@ const AI_WORKER_URL = 'https://pv-cc-ai.tuan-tt01.workers.dev';
 const AI_CONFIG_STORAGE = 'ccAiConfig_v1';
 const AI_CHAT_STORAGE = 'ccAiChat_v1';
 const AI_MODEL_SUGGESTIONS = [
-  { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite (khuyên dùng)' },
+  { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite' },
   { id: 'gemini-3.1-flash-lite', label: 'gemini-3.1-flash-lite' },
   { id: 'gemini-3.8-flash', label: 'gemini-3.8-flash' }
 ];
@@ -650,7 +650,7 @@ function aiAdminPageHtml() {
   return '<div class="page-head">' +
       '<div><span class="eyebrow">Quản trị</span>' +
         '<h1>Quản lý AI Assistant</h1>' +
-        '<p class="muted small" style="margin:0">Cấu hình Trợ lý AI dùng chung cho toàn bộ dashboard: bật/tắt, Cloudflare Worker, model Gemini, hướng dẫn bổ sung và Gemini API key.</p></div>' +
+        '<p class="muted small" style="margin:0">Cấu hình Trợ lý AI dùng chung cho toàn bộ dashboard: bật/tắt, Cloudflare Worker, model dự phòng, hướng dẫn bổ sung và Gemini API key.</p></div>' +
       '<div class="page-head-actions"><span class="chip ' + (cfg.enabled ? 'chip-ok' : 'chip-danger') + '" id="aiCfgStateChip">' + (cfg.enabled ? '● Trợ lý AI đang bật' : '● Trợ lý AI đang tắt') + '</span></div>' +
     '</div>' +
 
@@ -668,12 +668,14 @@ function aiAdminPageHtml() {
           '<span class="small muted">VD: ' + aiEsc_(AI_WORKER_URL) + ' (không có dấu / ở cuối)</span>' +
         '</div>' +
         '<div class="ai-cfg-field">' +
-          '<label class="small" for="aiCfgModel">Model Gemini</label>' +
+          '<span class="small">Model ưu tiên · Cloudflare Workers AI</span>' +
+          '<code>@cf/google/gemma-4-26b-a4b-it</code>' +
+          '<label class="small" for="aiCfgModel">Model Gemini dự phòng</label>' +
           '<select id="aiCfgModel">' + aiModelOptionsHtml_(cfg.model) + '</select>' +
           '<div id="aiCfgModelCustomWrap" hidden>' +
             '<input type="text" id="aiCfgModelCustom" autocomplete="off" spellcheck="false" placeholder="Nhập tên model khác, VD: gemini-3.8-flash" style="margin-top:6px">' +
           '</div>' +
-          '<span class="small muted">Chọn model trong danh sách hoặc chọn “Khác (tự nhập)…” để nhập tên model khác.</span>' +
+          '<span class="small muted">Chỉ áp dụng khi Worker dùng Gemini dự phòng. Model thực tế hiển thị trong kết quả thử chat.</span>' +
         '</div>' +
         '<div class="ai-cfg-field ai-cfg-full">' +
           '<label class="small" for="aiCfgPrompt">Hướng dẫn bổ sung (system prompt)</label>' +
