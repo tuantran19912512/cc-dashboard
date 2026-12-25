@@ -725,7 +725,18 @@ function aiAdminPageHtml() {
         '<li><strong>Bước 4 - Kiểm tra:</strong> bấm <strong>Kiểm tra kết nối &amp; thử chat</strong>; khi thành công, mở Trợ lý AI ở góc dưới bên phải dashboard.</li>' +
         '<li><strong>Lưu ý:</strong> Người dùng phải đăng nhập bằng tài khoản công ty (@phongvu-care.vn / @phongvu.vn) đã được cấp quyền trong <em>Người dùng truy cập</em> mới chat được.</li>' +
       '</ol>' +
-    '</div>';
+    '</div>' +
+
+    "<div class=\"panel\">" +
+    "<div class=\"panel-head\"><h3>📊 Hạn mức AI miễn phí mỗi ngày</h3></div>" +
+    "<p class=\"small muted\">Khi dùng Cloudflare Workers AI (Gemma), gói miễn phí có 10.000 Neurons/ngày, dùng chung cho tài khoản Cloudflare. Hạn mức đặt lại lúc 07:00 giờ Việt Nam (00:00 UTC).</p>" +
+    "<ul class=\"ai-cfg-notes\">" +
+    "<li>Chi phí mỗi lượt phụ thuộc số token đầu vào và đầu ra, gồm hướng dẫn, dữ liệu báo cáo và lịch sử chat.</li>" +
+    "<li>Ước tính với Gemma: 1.000 token vào + 500 token ra khoảng 440 lượt/ngày; 5.000 + 1.000 khoảng 137 lượt; 10.000 + 1.000 khoảng 84 lượt; 20.000 + 1.600 khoảng 44 lượt.</li>" +
+    "<li>Số lượt thực tế có thể thay đổi theo model và mức sử dụng chung. Khi hết hạn mức miễn phí, hãy chờ đến 07:00 hôm sau. Gói trả phí có thể phát sinh phí vượt mức.</li>" +
+    "<li>Xem <a href=\"https://developers.cloudflare.com/workers-ai/platform/pricing/\" target=\"_blank\" rel=\"noopener noreferrer\">bảng giá Cloudflare Workers AI</a> để kiểm tra mức hiện hành.</li>" +
+    "</ul>" +
+    "</div>";
 }
 
 function aiFetchWorkerHealth_(workerUrl) {
