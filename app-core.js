@@ -315,6 +315,7 @@
   function enterReport() {
     state.view = 'report';
     renderReport();
+    if (typeof initAiWidget === 'function') initAiWidget();
     syncConfigFromServer();
     startPresence();
     // Nhân sự team lấy từ Quản lý nhân sự (hrEmployees) dùng chung cho báo cáo ticket.
@@ -514,6 +515,7 @@
       if (cfg.explainEnabled !== undefined) saveExplainEnabled(!!cfg.explainEnabled);
       if (cfg.overrides) saveOverrides(cfg.overrides);
       if (cfg.permissions && typeof setPermissions === 'function') setPermissions(cfg.permissions);
+      if (cfg.aiConfig && typeof applyAiConfigFromServer === 'function') applyAiConfigFromServer(cfg);
       
     } finally { CONFIG_APPLYING = false; }
   }

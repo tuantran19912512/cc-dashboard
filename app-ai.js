@@ -1,128 +1,399 @@
-// app-ai.js - Trợ lý AI (Cloudflare Worker + Gemini) và trang quản lý AI Assistant.
-// Worker URL và model dùng chung được cấu hình trong trang Quản trị > Quản lý AI Assistant (Firestore config/main.aiConfig).
+// app-ai.js - Trợ lý AI (Cloudflare Worker + Gemini) và trang Quản trị > Quản lý AI Assistant.
+// Cấu hình dùng chung lưu tại Firestore config/main.aiConfig; Gemini API key lưu tại Cloudflare KV (AI_CONFIG) qua Worker.
 
 const AI_WORKER_URL = 'https://pv-cc-ai.tuan-tt01.workers.dev';
 const AI_CONFIG_STORAGE = 'ccAiConfig_v1';
-
-// AI Model suggestions - 2 lựa chọn: gemini-2.5-flash (free tier) và gemini-3.8-flash
+const AI_CHAT_STORAGE = 'ccAiChat_v1';
 const AI_MODEL_SUGGESTIONS = ['gemini-2.5-flash', 'gemini-3.8-flash'];
 const AI_MAX_HISTORY = 16;
+const AI_MAX_MESSAGE_CHARS = 4000;
+const AI_DEFAULT_CONFIG = {
+  enabled: true,
+  model: 'gemini-2.5-flash',
+  workerUrl: AI_WORKER_URL,
+  systemPrompt: ''
+};
 
-// Lấy config từ Firestore (sync)
-function getAiConfigForSync() {
+function aiEsc_(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+  });
+}
+
+function aiNormalizeConfig_(cfg) {
+  const src = cfg && typeof cfg === 'object' ? cfg : {};
+  let workerUrl = String(src.workerUrl || '').trim().replace(/\/+$/, '');
+  if (!/^https?:\/\/[^\s]+$/i.test(workerUrl)) workerUrl = AI_WORKER_URL;
+  const modelRaw = String(src.model || '').trim();
+  const model = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,80}$/.test(modelRaw) ? modelRaw : AI_DEFAULT_CONFIG.model;
   return {
-    aiConfig: {
-      enabled: true,
-      model: 'gemini-2.5-flash',
-      workerUrl: AI_WORKER_URL,
-      systemPrompt: ''
-    }
+    enabled: src.enabled !== false,
+    model: model,
+    workerUrl: workerUrl,
+    systemPrompt: String(src.systemPrompt || '').slice(0, 2000)
   };
 }
 
-// Lưu config vào localStorage
-function persistAiConfig_(cfg) {
-  try {
-    localStorage.setItem(AI_CONFIG_STORAGE, JSON.stringify(cfg));
-  } catch (e) {
-    console.log('Lưu localStorage thất bại:', e.message);
-  }
-}
-
-// Áp dụng config từ server
-function applyAiConfigFromServer(cfg) {
-  if (!cfg || !cfg.aiConfig) return;
-  const ac = cfg.aiConfig;
-  const modelInput = document.getElementById('aiCfgModel');
-  if (modelInput) modelInput.value = ac.model || 'gemini-2.5-flash';
-  const enabledCheckbox = document.getElementById('aiCfgEnabled');
-  if (enabledCheckbox) enabledCheckbox.checked = ac.enabled !== false;
-  const workerUrlInput = document.getElementById('aiCfgWorkerUrl');
-  if (workerUrlInput) workerUrlInput.value = ac.workerUrl || '';
-  const promptInput = document.getElementById('aiCfgPrompt');
-  if (promptInput) promptInput.value = ac.systemPrompt || '';
-}
-
-// Doc config từ localStorage
 function readAiConfigFromLocalStorage() {
   try {
-    const stored = localStorage.getItem(AI_CONFIG_STORAGE);
-    return stored ? JSON.parse(stored) : null;
+    const raw = localStorage.getItem(AI_CONFIG_STORAGE);
+    return raw ? JSON.parse(raw) : null;
   } catch (e) {
     return null;
   }
 }
 
-// Gui y cau ng n Worker
-function aiRequestApiKey_() {
-  const apiKey = (document.getElementById('aiCfgApiKey') || {}).value?.trim() || '';
-  if (apiKey.length < 8 || apiKey.length > 4000) {
-    alert('API key Gemini phai dai tu 8 den 4000 ky tu.');
+function persistAiConfig_(cfg) {
+  try {
+    localStorage.setItem(AI_CONFIG_STORAGE, JSON.stringify(aiNormalizeConfig_(cfg)));
+  } catch (e) { /* bỏ qua nếu trình duyệt chặn localStorage */ }
+}
+
+function aiLoadChatHistory_() {
+  try {
+    const raw = sessionStorage.getItem(AI_CHAT_STORAGE);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return [];
+    return arr.filter(function (m) {
+      return m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string' && m.text.trim();
+    }).map(function (m) {
+      return { role: m.role, text: m.text.slice(0, AI_MAX_MESSAGE_CHARS) };
+    }).slice(-AI_MAX_HISTORY);
+  } catch (e) {
+    return [];
+  }
+}
+
+function aiSaveChatHistory_() {
+  try {
+    sessionStorage.setItem(AI_CHAT_STORAGE, JSON.stringify(AI_CHAT_HISTORY.slice(-AI_MAX_HISTORY)));
+  } catch (e) { /* bỏ qua */ }
+}
+
+let AI_CONFIG = aiNormalizeConfig_(readAiConfigFromLocalStorage() || AI_DEFAULT_CONFIG);
+let AI_CHAT_HISTORY = aiLoadChatHistory_();
+let AI_SENDING = false;
+let AI_OPEN = false;
+persistAiConfig_(AI_CONFIG);
+
+// =====================================================================
+// Cấu hình dùng chung
+// =====================================================================
+function getAiConfigForSync() {
+  return aiNormalizeConfig_(AI_CONFIG);
+}
+
+// Áp dụng cấu hình từ Firestore (config/main hoặc trực tiếp object aiConfig).
+function applyAiConfigFromServer(cfg) {
+  if (!cfg || typeof cfg !== 'object') return;
+  const src = cfg.aiConfig && typeof cfg.aiConfig === 'object' ? cfg.aiConfig : cfg;
+  if (!('enabled' in src) && !('model' in src) && !('workerUrl' in src) && !('systemPrompt' in src)) return;
+  AI_CONFIG = aiNormalizeConfig_(src);
+  persistAiConfig_(AI_CONFIG);
+  aiFillAdminForm_();
+  aiRefreshWidgetVisibility_();
+}
+
+function aiWorkerUrl_() {
+  return aiNormalizeConfig_(AI_CONFIG).workerUrl || AI_WORKER_URL;
+}
+
+function aiAdminWorkerUrl_() {
+  const input = document.getElementById('aiCfgWorkerUrl');
+  const raw = String((input && input.value) || AI_CONFIG.workerUrl || AI_WORKER_URL).trim().replace(/\/+$/, '');
+  return /^https?:\/\/[^\s]+$/i.test(raw) ? raw : '';
+}
+
+function aiCurrentUser_() {
+  try {
+    const fb = window.firebase;
+    if (!fb || typeof fb.auth !== 'function') return null;
+    return fb.auth().currentUser || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function aiGetIdToken_() {
+  const user = aiCurrentUser_();
+  if (!user || typeof user.getIdToken !== 'function') return '';
+  try {
+    return await user.getIdToken();
+  } catch (e) {
+    return '';
+  }
+}
+
+function aiUpdateAdminStateChip_() {
+  const chip = document.getElementById('aiCfgStateChip');
+  if (chip) {
+    const on = AI_CONFIG.enabled !== false;
+    chip.className = 'chip ' + (on ? 'chip-ok' : 'chip-danger');
+    chip.textContent = on ? '● Trợ lý AI đang bật' : '● Trợ lý AI đang tắt';
+  }
+  const current = document.getElementById('aiCfgCurrent');
+  if (current) {
+    const cfg = aiNormalizeConfig_(AI_CONFIG);
+    const promptPreview = cfg.systemPrompt
+      ? aiEsc_(cfg.systemPrompt.slice(0, 180)) + (cfg.systemPrompt.length > 180 ? '…' : '')
+      : '(trống)';
+    current.innerHTML =
+      '<div><strong>Đang áp dụng:</strong> ' + (cfg.enabled ? 'Bật' : 'Tắt') + '</div>' +
+      '<div><strong>Worker URL:</strong> <code>' + aiEsc_(cfg.workerUrl) + '</code></div>' +
+      '<div><strong>Model:</strong> <code>' + aiEsc_(cfg.model) + '</code></div>' +
+      '<div><strong>Hướng dẫn bổ sung:</strong> ' + promptPreview + '</div>';
+  }
+}
+
+function aiFillAdminForm_() {
+  const cfg = aiNormalizeConfig_(AI_CONFIG);
+  const modelInput = document.getElementById('aiCfgModel');
+  if (modelInput) modelInput.value = cfg.model;
+  const enabledCheckbox = document.getElementById('aiCfgEnabled');
+  if (enabledCheckbox) enabledCheckbox.checked = cfg.enabled;
+  const workerUrlInput = document.getElementById('aiCfgWorkerUrl');
+  if (workerUrlInput) workerUrlInput.value = cfg.workerUrl;
+  const promptInput = document.getElementById('aiCfgPrompt');
+  if (promptInput) promptInput.value = cfg.systemPrompt;
+  aiUpdateAdminStateChip_();
+}
+
+// =====================================================================
+// Widget Trợ lý AI
+// =====================================================================
+function aiWidgetHtml_() {
+  return '<button type="button" class="ai-fab" id="aiFab" title="Mở Trợ lý AI" aria-label="Trợ lý AI" aria-expanded="false">' +
+      '<span aria-hidden="true">🤖</span><span>Trợ lý AI</span>' +
+    '</button>' +
+    '<section class="ai-panel" id="aiPanel" role="dialog" aria-label="Trợ lý AI" hidden>' +
+      '<div class="ai-head">' +
+        '<div class="ai-title">' +
+          '<span class="ai-badge" aria-hidden="true">🤖</span>' +
+          '<span><strong>Trợ lý AI</strong><span class="ai-sub" id="aiSub">Phân tích báo cáo ticket</span></span>' +
+        '</div>' +
+        '<div class="ai-head-actions">' +
+          '<button type="button" class="ai-icon-btn" id="aiClearBtn" title="Xoá hội thoại" aria-label="Xoá hội thoại">🗑</button>' +
+          '<button type="button" class="ai-icon-btn" id="aiCloseBtn" title="Đóng" aria-label="Đóng">✕</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="ai-messages" id="aiMessages"></div>' +
+      '<form class="ai-form" id="aiForm" autocomplete="off">' +
+        '<textarea id="aiChatInput" rows="1" maxlength="' + AI_MAX_MESSAGE_CHARS + '" placeholder="Hỏi về báo cáo ticket… (Enter để gửi, Shift+Enter xuống dòng)" aria-label="Câu hỏi cho Trợ lý AI"></textarea>' +
+        '<button type="submit" class="btn btn-primary ai-send" id="aiSendBtn">Gửi</button>' +
+      '</form>' +
+      '<div class="ai-foot">AI có thể sai sót · Chỉ dùng dữ liệu báo cáo đang xem</div>' +
+    '</section>';
+}
+
+function aiWelcomeHtml_() {
+  const chips = [
+    'Tóm tắt báo cáo ticket đang xem',
+    'Ai có nhiều phiếu trễ nhất?',
+    'Giải thích cách tính thưởng tháng này',
+    'Lỗi nghiệp vụ nào phổ biến nhất?'
+  ];
+  return '<div class="ai-welcome">' +
+    '<div class="ai-msg ai-msg-assistant">' +
+      '<span class="ai-msg-role" aria-hidden="true">🤖</span>' +
+      '<div class="ai-msg-body">Xin chào! Tôi là Trợ lý AI. Tôi đọc số liệu báo cáo ticket đang xem (KPI, SLA, phiếu trễ, ngành hàng, lỗi nghiệp vụ, tính thưởng) để trả lời câu hỏi của bạn. Hãy chọn gợi ý hoặc nhập câu hỏi bên dưới.</div>' +
+    '</div>' +
+    '<div class="ai-suggest">' +
+      chips.map(function (text) {
+        return '<button type="button" class="ai-chip" data-ai-suggest="' + aiEsc_(text) + '">' + aiEsc_(text) + '</button>';
+      }).join('') +
+    '</div>' +
+  '</div>';
+}
+
+function aiEnsureRoot_() {
+  let root = document.getElementById('aiRoot');
+  if (!root) {
+    root = document.createElement('div');
+    root.id = 'aiRoot';
+    document.body.appendChild(root);
+  }
+  return root;
+}
+
+function aiSetPanelOpen_(open) {
+  AI_OPEN = !!open;
+  const panel = document.getElementById('aiPanel');
+  const fab = document.getElementById('aiFab');
+  if (panel) panel.hidden = !AI_OPEN;
+  if (fab) {
+    fab.classList.toggle('is-open', AI_OPEN);
+    fab.setAttribute('aria-expanded', AI_OPEN ? 'true' : 'false');
+  }
+  if (AI_OPEN) {
+    const box = document.getElementById('aiMessages');
+    if (box) box.scrollTop = box.scrollHeight;
+    setTimeout(function () {
+      const input = document.getElementById('aiChatInput');
+      if (input) { try { input.focus(); } catch (e) {} }
+    }, 60);
+  }
+}
+
+function hideAiAssistant() {
+  const root = document.getElementById('aiRoot');
+  if (root) root.style.display = 'none';
+  aiSetPanelOpen_(false);
+}
+
+function showAiAssistant() {
+  if (!AI_CONFIG.enabled) { hideAiAssistant(); return; }
+  if (!aiCurrentUser_()) { hideAiAssistant(); return; }
+  const root = aiEnsureRoot_();
+  if (!root.querySelector('.ai-fab')) { initAiWidget(); return; }
+  root.style.display = '';
+}
+
+function aiRefreshWidgetVisibility_() {
+  const root = document.getElementById('aiRoot');
+  if (!root) return;
+  if (!AI_CONFIG.enabled || !aiCurrentUser_()) {
+    hideAiAssistant();
     return;
   }
-  const workerUrl = (document.getElementById('aiCfgWorkerUrl') || {}).value?.trim() || AI_WORKER_URL;
-  fetch(workerUrl + '/api/config', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ apiKey: apiKey })
-  })
-    .then(resp => resp.json())
-    .then(data => {
-      if (data.ok) {
-        alert('Da luu Gemini API key len Cloudflare Worker.');
-      } else {
-        alert('Loi: ' + (data.message || 'Khong xac dinh'));
+  root.style.display = '';
+}
+
+function aiRenderChatHistory_() {
+  const box = document.getElementById('aiMessages');
+  if (!box) return;
+  box.innerHTML = '';
+  if (!AI_CHAT_HISTORY.length) {
+    box.innerHTML = aiWelcomeHtml_();
+    return;
+  }
+  AI_CHAT_HISTORY.forEach(function (msg) { aiAppendMessage_(msg.role, msg.text); });
+}
+
+function aiAppendMessage_(role, text) {
+  const box = document.getElementById('aiMessages');
+  if (!box) return null;
+  const welcome = box.querySelector('.ai-welcome');
+  if (welcome) welcome.remove();
+  const wrap = document.createElement('div');
+  wrap.className = 'ai-msg ' + (role === 'user' ? 'ai-msg-user' : 'ai-msg-assistant');
+  const roleEl = document.createElement('span');
+  roleEl.className = 'ai-msg-role';
+  roleEl.setAttribute('aria-hidden', 'true');
+  roleEl.textContent = role === 'user' ? '🧑' : '🤖';
+  const body = document.createElement('div');
+  body.className = 'ai-msg-body';
+  body.textContent = String(text == null ? '' : text);
+  wrap.appendChild(roleEl);
+  wrap.appendChild(body);
+  box.appendChild(wrap);
+  box.scrollTop = box.scrollHeight;
+  return wrap;
+}
+
+function aiShowTyping_() {
+  const box = document.getElementById('aiMessages');
+  if (!box) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'ai-msg ai-msg-assistant ai-typing';
+  wrap.id = 'aiTyping';
+  wrap.innerHTML = '<span class="ai-msg-role" aria-hidden="true">🤖</span>' +
+    '<div class="ai-msg-body"><span class="ai-dots" aria-hidden="true"><span></span><span></span><span></span></span><span>Đang suy nghĩ…</span></div>';
+  box.appendChild(wrap);
+  box.scrollTop = box.scrollHeight;
+}
+
+function aiRemoveTyping_() {
+  const el = document.getElementById('aiTyping');
+  if (el) el.remove();
+}
+
+function aiShowError_(text) {
+  const box = document.getElementById('aiMessages');
+  if (!box) return;
+  const el = document.createElement('div');
+  el.className = 'ai-error';
+  el.textContent = String(text == null ? '' : text);
+  box.appendChild(el);
+  box.scrollTop = box.scrollHeight;
+}
+
+function aiPushHistory_(role, text) {
+  AI_CHAT_HISTORY.push({ role: role, text: String(text || '') });
+  if (AI_CHAT_HISTORY.length > AI_MAX_HISTORY) AI_CHAT_HISTORY = AI_CHAT_HISTORY.slice(-AI_MAX_HISTORY);
+  aiSaveChatHistory_();
+}
+
+function aiClearChat_() {
+  AI_CHAT_HISTORY = [];
+  try { sessionStorage.removeItem(AI_CHAT_STORAGE); } catch (e) {}
+  const box = document.getElementById('aiMessages');
+  if (box) { box.innerHTML = aiWelcomeHtml_(); box.scrollTop = 0; }
+}
+
+function aiUpdateInputHeight_() {
+  const input = document.getElementById('aiChatInput');
+  if (!input) return;
+  input.style.height = 'auto';
+  input.style.height = Math.min(110, Math.max(42, input.scrollHeight || 42)) + 'px';
+}
+
+// Khởi tạo widget AI (gọi sau khi đăng nhập / vào dashboard).
+function initAiWidget() {
+  const root = aiEnsureRoot_();
+  root.innerHTML = aiWidgetHtml_();
+  root.style.display = '';
+
+  const fab = document.getElementById('aiFab');
+  const panel = document.getElementById('aiPanel');
+  const messagesBox = document.getElementById('aiMessages');
+  const form = document.getElementById('aiForm');
+  const input = document.getElementById('aiChatInput');
+  const closeBtn = document.getElementById('aiCloseBtn');
+  const clearBtn = document.getElementById('aiClearBtn');
+
+  if (fab) fab.addEventListener('click', function () { aiSetPanelOpen_(!AI_OPEN); });
+  if (closeBtn) closeBtn.addEventListener('click', function () { aiSetPanelOpen_(false); });
+  if (clearBtn) clearBtn.addEventListener('click', function () { aiClearChat_(); });
+  if (form) form.addEventListener('submit', function (event) { aiSendMessage_(event); });
+  if (input) {
+    input.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        aiSendMessage_(event);
       }
-    })
-    .catch(e => alert('Khong ket noi duoc Worker: ' + e.message));
-}
-
-// X u i b n g context b ao rp t (compact - chi gui stats, khong raw tickets)
-function buildAiReportContext_() {
-  const reportData = window.ccReportData || {};
-  const stats = reportData.stats || {};
-  const metrics = reportData.metrics || {};
-
-  return {
-    filters: reportData.filters || {},
-    totalTickets: stats?.total || 0,
-    openTickets: stats?.open || 0,
-    closedTickets: stats?.closed || 0,
-    pendingTickets: stats?.pending || 0,
-    slaStats: {
-      averageSLA: metrics?.averageSLA || '0 ng ay',
-      overdueCount: metrics?.overdue || 0,
-      onTimeRate: metrics?.onTimeRate || '0%'
-    },
-    statuses: stats?.statusCounts || {},
-    categories: stats?.categoryCounts || {},
-    closeStatuses: stats?.closeStatusCounts || {},
-    sources: stats?.sourceCounts || {},
-    errorsSample: (stats?.errorSamples || []).slice(0, 3),
-    excludedSample: (stats?.excludedTickets || []).slice(0, 3),
-    overrideCount: stats?.overrideCount || 0,
-    bonusRows: (stats?.bonusRows || []).slice(0, 3),
-    managerRows: (stats?.managerRows || []).slice(0, 3),
-    lateTicketsSample: (stats?.lateTickets || []).slice(0, 3),
-    compareMonths: (reportData.compareMonths || ['Thang trc', 'Thang h nti']),
-    settings: reportData.settings || {}
-  };
-}
-
-// Gui tin nhắn chat den Worker
-async function aiRequestChat_(messages, context) {
-  const workerUrl = (document.getElementById('aiCfgWorkerUrl') || {}).value?.trim() || AI_WORKER_URL;
-  const idToken = (window.firebase?.auth?.currentUser?.getIdToken) ? window.firebase.auth.currentUser.getIdToken() : '';
-
-  if (!idToken) {
-    alert('Ban phai dang nhp Firebase truoc khi dung tro li AI.');
-    return;
+    });
+    input.addEventListener('input', aiUpdateInputHeight_);
   }
+  if (messagesBox) {
+    messagesBox.addEventListener('click', function (event) {
+      const target = event.target;
+      const chip = target && target.closest ? target.closest('[data-ai-suggest]') : null;
+      if (!chip) return;
+      const text = chip.getAttribute('data-ai-suggest') || '';
+      if (!text || !input) return;
+      input.value = text;
+      aiUpdateInputHeight_();
+      aiSendMessage_();
+    });
+  }
+  if (panel) panel.hidden = !AI_OPEN;
+  aiRenderChatHistory_();
+  aiRefreshWidgetVisibility_();
+  return root;
+}
 
-  // Abort n gu h n 60s
-  const abortCtrl = new AbortController();
-  setTimeout(() => abortCtrl.abort(), 60000);
-
+// =====================================================================
+// Gửi / nhận chat với Worker
+// =====================================================================
+async function aiRequestChat_(messages, context, workerUrlOverride) {
+  const workerUrl = workerUrlOverride || aiWorkerUrl_();
+  const idToken = await aiGetIdToken_();
+  if (!idToken) {
+    return { ok: false, code: 'not_signed_in', message: 'Bạn cần đăng nhập Firebase trước khi dùng Trợ lý AI.' };
+  }
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(function () { controller.abort(); }, 60000) : null;
   try {
     const resp = await fetch(workerUrl + '/api/chat', {
       method: 'POST',
@@ -130,215 +401,556 @@ async function aiRequestChat_(messages, context) {
         'Content-Type': 'application/json',
         'Authorization': 'Bearer ' + idToken
       },
-      body: JSON.stringify({ messages: messages, context: context }),
-      signal: abortCtrl.signal
+      body: JSON.stringify({ messages: messages || [], context: context || {} }),
+      signal: controller ? controller.signal : undefined
     });
-
-    const data = await resp.json();
-
+    let data = null;
+    try { data = await resp.json(); } catch (e) { data = null; }
     if (!resp.ok) {
-      if (resp.status === 401 || resp.status === 403) {
-        alert('Phien dang nhp het han hoac khong quy n ch AI. Vui lng dang nhp l i.');
-      } else {
-        alert('Loi Worker: ' + (data?.message || data?.error?.message || 'Khong xac dinh'));
-      }
+      return {
+        ok: false,
+        code: (data && (data.error || data.code)) || ('http_' + resp.status),
+        status: resp.status,
+        message: (data && (data.message || data.error)) || ('Worker báo lỗi HTTP ' + resp.status + '.')
+      };
+    }
+    if (data && data.ok && data.reply) {
+      return { ok: true, reply: String(data.reply), model: String(data.model || '') };
+    }
+    return {
+      ok: false,
+      code: 'empty_reply',
+      message: (data && (data.message || data.error)) || 'AI không trả lời được.'
+    };
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      return { ok: false, code: 'timeout', message: 'AI phản hồi quá 60 giây. Vui lòng thử lại.' };
+    }
+    return {
+      ok: false,
+      code: 'network',
+      message: 'Không kết nối được Worker: ' + (err && err.message ? err.message : 'lỗi mạng')
+    };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+// Gửi tin nhắn người dùng (từ form hoặc chip gợi ý).
+async function aiSendMessage_(event) {
+  if (event && typeof event.preventDefault === 'function') event.preventDefault();
+  if (AI_SENDING) return;
+  const input = document.getElementById('aiChatInput');
+  const text = String((input && input.value) || '').trim().slice(0, AI_MAX_MESSAGE_CHARS);
+  if (!text) { if (input) input.focus(); return; }
+  if (!AI_CONFIG.enabled) {
+    aiShowError_('Trợ lý AI đang tắt trong cấu hình quản trị.');
+    return;
+  }
+  if (!aiCurrentUser_()) {
+    aiShowError_('Bạn cần đăng nhập trước khi dùng Trợ lý AI.');
+    return;
+  }
+
+  AI_SENDING = true;
+  const sendBtn = document.getElementById('aiSendBtn');
+  if (sendBtn) sendBtn.disabled = true;
+  if (input) { input.value = ''; aiUpdateInputHeight_(); }
+
+  aiAppendMessage_('user', text);
+  aiPushHistory_('user', text);
+  aiShowTyping_();
+
+  const context = buildAiReportContext_();
+  const messages = AI_CHAT_HISTORY.slice(-AI_MAX_HISTORY);
+  const result = await aiRequestChat_(messages, context);
+  aiRemoveTyping_();
+
+  if (result.ok) {
+    const reply = String(result.reply || '').trim();
+    aiAppendMessage_('assistant', reply);
+    aiPushHistory_('assistant', reply);
+    const sub = document.getElementById('aiSub');
+    if (sub && result.model) sub.textContent = 'Model: ' + result.model;
+  } else {
+    aiShowError_(result.message || 'Không gửi được câu hỏi tới Trợ lý AI.');
+  }
+
+  AI_SENDING = false;
+  if (sendBtn) sendBtn.disabled = false;
+  if (input) input.focus();
+}
+
+// Tóm tắt số liệu báo cáo đang xem (compact - không gửi toàn bộ ticket thô).
+function buildAiReportContext_() {
+  const context = { generatedAt: new Date().toISOString(), filters: {}, dataReady: false };
+  try {
+    const st = (typeof state !== 'undefined' && state) ? state : {};
+    const filters = st.filters || {};
+    const monthFilter = filters.month || 'all';
+    context.filters = {
+      month: monthFilter,
+      monthLabel: (typeof filterLabel === 'function') ? filterLabel(monthFilter) : monthFilter,
+      type: filters.type && filters.type !== 'all' ? filters.type : 'all',
+      sla: filters.sla && filters.sla !== 'all' ? filters.sla : 'all'
+    };
+    if (!st.data || !Array.isArray(st.data.tickets) || !st.data.tickets.length) {
+      context.note = 'Dashboard chưa có dữ liệu ticket nào được tải.';
+      return context;
+    }
+    const model = (typeof getReportModel === 'function') ? getReportModel() : null;
+    if (!model) {
+      context.note = 'Chưa dựng được mô hình báo cáo.';
+      return context;
+    }
+    const analysis = model.analysis || {};
+    const counted = analysis.counted || {};
+    const errors = Array.isArray(analysis.errors) ? analysis.errors : [];
+    const errorSummary = {};
+    errors.forEach(function (e) {
+      const key = String((e && e.side) || 'Khác') + ' - ' + String((e && e.reason) || 'Không rõ');
+      errorSummary[key] = (errorSummary[key] || 0) + 1;
+    });
+    const slaLabels = (typeof SLA_LABELS !== 'undefined' && Array.isArray(SLA_LABELS)) ? SLA_LABELS : [];
+    const settings = (typeof SETTINGS !== 'undefined' && SETTINGS) ? SETTINGS : {};
+
+    context.dataReady = true;
+    context.summary = {
+      totalRows: (model.tickets || []).length,
+      activeTickets: (model.activeTickets || []).length,
+      metrics: model.metrics || {},
+      slaThreshold: (typeof lateLabel === 'function') ? lateLabel() : '',
+      counted: {
+        total: Number(counted.total) || 0,
+        late: Number(counted.late) || 0,
+        onTimeUnder1h: Number(counted.under1h) || 0,
+        unknown: Number(counted.unknown) || 0,
+        lateRatePercent: counted.total ? Math.round((Number(counted.late) || 0) / Number(counted.total) * 1000) / 10 : 0
+      },
+      byStatus: (model.byStatus || []).map(function (s) {
+        return { status: s.label || s.id || '', count: Number(s.value) || 0 };
+      }),
+      slaBuckets: slaLabels.map(function (label, i) {
+        return { bucket: label, count: Number((analysis.sla || [])[i]) || 0 };
+      }),
+      categories: (model.catGroups || []).map(function (g) {
+        return { category: g.label || g.category || '', total: Number((g.values || [])[0]) || 0, late: Number((g.values || [])[1]) || 0 };
+      }),
+      sources: ((model.sourceStats && model.sourceStats.groups) || []).filter(function (g) {
+        return Number(g.total) > 0;
+      }).map(function (g) {
+        return { source: g.name, total: Number(g.total) || 0 };
+      }),
+      closeStatuses: (model.closeGroups || []).map(function (g) {
+        return { status: g.label || '', total: Number((g.values || [])[0]) || 0, late: Number((g.values || [])[1]) || 0 };
+      }),
+      monthlyTrend: (model.comboGroups || []).map(function (g) {
+        return { month: g.label || '', tickets: Number(g.count) || 0, lateRatePercent: Number(g.rate) || 0 };
+      }),
+      errorsTotal: errors.length,
+      errorsByType: Object.keys(errorSummary).map(function (k) { return { type: k, count: errorSummary[k] }; }),
+      errorsSample: errors.slice(0, 8).map(function (e) {
+        return { code: e.code, person: e.person, side: e.side, reason: e.reason };
+      }),
+      excludedCount: (analysis.excludedList || []).length,
+      overriddenCount: (analysis.overrideList || []).length,
+      lateTicketsTotal: (model.lateTickets || []).length,
+      lateTicketsTop: (model.lateTickets || []).slice(0, 10).map(function (t) {
+        return { code: t.code, assignee: t.assignee, durationHours: typeof t.durationHours === 'number' ? t.durationHours : null, status: t.status };
+      }),
+      bonusPoolTotal: Number(analysis.pool) || 0,
+      bonusRows: (analysis.bonusRows || []).map(function (r) {
+        return {
+          name: r.name, tickets: r.tickets, basePoints: r.base, keywordErrors: r.errors, conductCount: r.conductCount,
+          deductPoints: r.tru, netPoints: r.xet, rank: r.rank, factor: r.he, bonusPoints: r.diemThuong, bonusMoney: r.tien
+        };
+      }),
+      managerRows: (analysis.managerRows || []).map(function (r) {
+        return { name: r.name, tickets: r.tickets, basePoints: r.base, keywordErrors: r.errors, conductCount: r.conductCount, deductPoints: r.tru, netPoints: r.xet };
+      })
+    };
+    context.settings = {
+      lateThresholdMinutes: (typeof lateMinutesThreshold === 'function') ? lateMinutesThreshold() : null,
+      pointsPerTicket: settings.pointsPerTicket,
+      pointsTransferred: settings.pointsTransferred,
+      poolPerTicket: settings.poolPerTicket,
+      factorA: settings.factorA,
+      factorB: settings.factorB,
+      factorC: settings.factorC
+    };
+  } catch (err) {
+    context.note = 'Không đọc được dữ liệu báo cáo: ' + (err && err.message ? err.message : 'lỗi không xác định');
+  }
+  return context;
+}
+
+// =====================================================================
+// Trang Quản trị > Quản lý AI Assistant
+// =====================================================================
+function aiRenderStatus_(containerId, items) {
+  const box = document.getElementById(containerId);
+  if (!box) return;
+  box.innerHTML = (items || []).map(function (item) {
+    const tone = item.tone || 'info';
+    const chipClass = tone === 'ok' ? 'chip-ok' : tone === 'error' ? 'chip-danger' : tone === 'warn' ? 'chip-warn' : '';
+    return '<div class="ai-cfg-status-line">' +
+      '<span class="chip ' + chipClass + '">' + aiEsc_(item.label || '') + '</span>' +
+      '<div>' + (item.html || aiEsc_(item.text || '')) + '</div>' +
+    '</div>';
+  }).join('');
+}
+
+function aiUpdateHealthChip_(ok, text) {
+  const chip = document.getElementById('aiCfgHealthChip');
+  if (!chip) return;
+  chip.className = 'chip ' + (ok ? 'chip-ok' : 'chip-danger');
+  chip.textContent = text || (ok ? '● Worker online' : '● Worker lỗi');
+}
+
+function aiAdminPageHtml() {
+  const cfg = aiNormalizeConfig_(AI_CONFIG);
+  const modelOptions = AI_MODEL_SUGGESTIONS.map(function (m) {
+    return '<option value="' + aiEsc_(m) + '"></option>';
+  }).join('');
+  return '<div class="page-head">' +
+      '<div><span class="eyebrow">Quản trị</span>' +
+        '<h1>Quản lý AI Assistant</h1>' +
+        '<p class="muted small" style="margin:0">Cấu hình Trợ lý AI dùng chung cho toàn bộ dashboard: bật/tắt, Cloudflare Worker, model Gemini, hướng dẫn bổ sung và Gemini API key.</p></div>' +
+      '<div class="page-head-actions"><span class="chip ' + (cfg.enabled ? 'chip-ok' : 'chip-danger') + '" id="aiCfgStateChip">' + (cfg.enabled ? '● Trợ lý AI đang bật' : '● Trợ lý AI đang tắt') + '</span></div>' +
+    '</div>' +
+
+    '<div class="panel">' +
+      '<div class="panel-head"><h3>⚙️ Cấu hình chung</h3><span class="chip">Firestore config/main.aiConfig</span></div>' +
+      '<p class="small muted" style="margin:0 0 10px">Cấu hình này áp dụng cho mọi người dùng dashboard. Người dùng khác chỉ cần tải lại trang (F5) sau khi lưu.</p>' +
+      '<div class="ai-cfg-grid">' +
+        '<div class="ai-cfg-check ai-cfg-full">' +
+          '<input type="checkbox" id="aiCfgEnabled"' + (cfg.enabled ? ' checked' : '') + '>' +
+          '<label for="aiCfgEnabled" style="cursor:pointer"><strong>Bật Trợ lý AI</strong><br><span class="small muted">Bỏ tick để ẩn nút Trợ lý AI trên dashboard và chặn chat từ Worker.</span></label>' +
+        '</div>' +
+        '<div class="ai-cfg-field">' +
+          '<label class="small" for="aiCfgWorkerUrl">URL Cloudflare Worker</label>' +
+          '<input type="text" id="aiCfgWorkerUrl" inputmode="url" autocomplete="off" spellcheck="false" placeholder="' + aiEsc_(AI_WORKER_URL) + '" value="' + aiEsc_(cfg.workerUrl) + '">' +
+          '<span class="small muted">VD: ' + aiEsc_(AI_WORKER_URL) + ' (không có dấu / ở cuối)</span>' +
+        '</div>' +
+        '<div class="ai-cfg-field">' +
+          '<label class="small" for="aiCfgModel">Model Gemini</label>' +
+          '<input type="text" id="aiCfgModel" list="aiCfgModelList" autocomplete="off" spellcheck="false" placeholder="gemini-2.5-flash" value="' + aiEsc_(cfg.model) + '">' +
+          '<datalist id="aiCfgModelList">' + modelOptions + '</datalist>' +
+          '<span class="small muted">Gợi ý: ' + aiEsc_(AI_MODEL_SUGGESTIONS.join(', ')) + '</span>' +
+        '</div>' +
+        '<div class="ai-cfg-field ai-cfg-full">' +
+          '<label class="small" for="aiCfgPrompt">Hướng dẫn bổ sung (system prompt)</label>' +
+          '<textarea id="aiCfgPrompt" rows="4" maxlength="2000" placeholder="VD: Ưu tiên giải thích ngắn gọn, nêu rõ số liệu theo tháng...">' + aiEsc_(cfg.systemPrompt) + '</textarea>' +
+          '<span class="small muted">Tối đa 2000 ký tự. Không ghi đè các quy tắc bảo mật mặc định của Worker.</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="ai-cfg-actions">' +
+        '<button type="button" class="btn btn-primary" id="aiCfgSave">💾 Lưu cấu hình</button>' +
+        '<button type="button" class="btn btn-secondary" id="aiCfgReload">↻ Tải lại từ máy chủ</button>' +
+        '<button type="button" class="btn btn-secondary" id="aiCfgOpenChat">🤖 Mở thử Trợ lý AI</button>' +
+        '<span class="small muted" id="aiCfgSaveMsg"></span>' +
+      '</div>' +
+    '</div>' +
+
+    '<div class="panel">' +
+      '<div class="panel-head"><h3>🔑 Gemini API key</h3><span class="chip">Cloudflare KV · AI_CONFIG</span></div>' +
+      '<p class="small muted" style="margin:0 0 10px">Dán API key Gemini (dạng <code>AIzaSy…</code>) để Worker dùng gọi Gemini API. Key được lưu trong Cloudflare KV, <strong>không</strong> lưu ở Firestore hay trình duyệt.</p>' +
+      '<div class="ai-cfg-field">' +
+        '<label class="small" for="aiCfgApiKey">Gemini API key</label>' +
+        '<div style="display:flex;gap:8px;align-items:center">' +
+          '<input type="password" id="aiCfgApiKey" autocomplete="new-password" spellcheck="false" placeholder="AIzaSy..." style="flex:1;min-width:0">' +
+          '<button type="button" class="btn btn-secondary btn-sm" id="aiCfgShowKey">Hiện</button>' +
+        '</div>' +
+        '<span class="small muted">Chỉ quản trị viên mới lưu được key. Key đã lưu sẽ không hiển thị lại vì lý do bảo mật.</span>' +
+      '</div>' +
+      '<div class="ai-cfg-actions">' +
+        '<button type="button" class="btn btn-primary" id="aiCfgSaveKey">💾 Lưu API key Gemini</button>' +
+      '</div>' +
+      '<div class="ai-cfg-status" id="aiCfgKeyMsg"></div>' +
+    '</div>' +
+
+    '<div class="panel">' +
+      '<div class="panel-head"><h3>📡 Trạng thái Worker &amp; kiểm tra</h3><span class="chip" id="aiCfgHealthChip">Chưa kiểm tra</span></div>' +
+      '<div class="ai-cfg-notes ai-cfg-current" id="aiCfgCurrent" style="list-style:none;padding-left:0;margin-bottom:10px"></div>' +
+      '<div class="ai-cfg-actions">' +
+        '<button type="button" class="btn btn-secondary" id="aiCfgTest">🔌 Kiểm tra kết nối &amp; thử chat</button>' +
+        '<span class="small muted">Gọi <code>/health</code> rồi thử một câu hỏi ngắn qua <code>/api/chat</code> (tốn 1 lượt giới hạn/phút).</span>' +
+      '</div>' +
+      '<div class="ai-cfg-status" id="aiCfgTestMsg"></div>' +
+    '</div>' +
+
+    '<div class="panel">' +
+      '<div class="panel-head"><h3>📘 Hướng dẫn nhanh</h3></div>' +
+      '<ol class="ai-cfg-notes">' +
+        '<li><strong>Bước 1 - Worker:</strong> triển khai Worker trong thư mục <code>worker/</code> (<code>wrangler deploy</code>) rồi dán URL Worker vào mục Cấu hình chung.</li>' +
+        '<li><strong>Bước 2 - Model:</strong> chọn model Gemini (mặc định <code>gemini-2.5-flash</code>). Worker đọc model từ Firestore mỗi lần chat; nếu model lỗi 400/404 sẽ tự thử model dự phòng.</li>' +
+        '<li><strong>Bước 3 - API key:</strong> dán Gemini API key ở mục trên rồi bấm <strong>Lưu API key Gemini</strong>. Key nằm trong Cloudflare KV binding <code>AI_CONFIG</code> (khóa <code>geminiApiKey</code>).</li>' +
+        '<li><strong>Bước 4 - Kiểm tra:</strong> bấm <strong>Kiểm tra kết nối &amp; thử chat</strong>; khi thành công, mở Trợ lý AI ở góc dưới bên phải dashboard.</li>' +
+        '<li><strong>Lưu ý:</strong> Người dùng phải đăng nhập bằng tài khoản công ty (@phongvu-care.vn / @phongvu.vn) đã được cấp quyền trong <em>Người dùng truy cập</em> mới chat được.</li>' +
+      '</ol>' +
+    '</div>';
+}
+
+function aiFetchWorkerHealth_(workerUrl) {
+  return fetch(workerUrl + '/health', { method: 'GET' })
+    .then(function (resp) {
+      return resp.json().catch(function () { return null; }).then(function (data) {
+        if (!resp.ok) {
+          return { ok: false, status: resp.status, data: data, message: (data && (data.message || data.error)) || ('HTTP ' + resp.status) };
+        }
+        if (!data || !data.ok) {
+          return { ok: false, status: resp.status, data: data, message: 'Phản hồi không hợp lệ.' };
+        }
+        return { ok: true, status: resp.status, data: data, message: '' };
+      });
+    })
+    .catch(function (err) {
+      return {
+        ok: false, status: 0, data: null,
+        message: 'Không kết nối được Worker: ' + (err && err.message ? err.message : 'lỗi mạng') + ' (kiểm tra URL Worker / mạng / CORS).'
+      };
+    });
+}
+
+async function aiAutoCheckHealth_() {
+  const workerUrl = aiAdminWorkerUrl_();
+  if (!workerUrl) { aiUpdateHealthChip_(false, '● URL không hợp lệ'); return; }
+  const health = await aiFetchWorkerHealth_(workerUrl);
+  aiUpdateHealthChip_(!!health.ok);
+  const box = document.getElementById('aiCfgTestMsg');
+  if (!box || box.innerHTML.trim()) return;
+  if (health.ok) {
+    const svc = health.data || {};
+    aiRenderStatus_('aiCfgTestMsg', [{
+      tone: svc.configured ? 'ok' : 'warn',
+      label: 'Worker',
+      text: 'Kết nối OK (service: ' + (svc.service || '?') + ', configured: ' + (svc.configured ? 'true' : 'false') + '). Bấm "Kiểm tra kết nối & thử chat" để thử hỏi AI.'
+    }]);
+  } else {
+    aiRenderStatus_('aiCfgTestMsg', [{ tone: 'error', label: 'Worker', text: 'Chưa kết nối được: ' + health.message }]);
+  }
+}
+
+function aiSaveAdminConfig_() {
+  const enabled = !!(document.getElementById('aiCfgEnabled') || {}).checked;
+  const rawUrl = String((document.getElementById('aiCfgWorkerUrl') || {}).value || '').trim().replace(/\/+$/, '');
+  const model = String((document.getElementById('aiCfgModel') || {}).value || '').trim();
+  const systemPrompt = String((document.getElementById('aiCfgPrompt') || {}).value || '').trim().slice(0, 2000);
+  const msg = document.getElementById('aiCfgSaveMsg');
+  const setMsg = function (text, isError) {
+    if (!msg) return;
+    msg.textContent = text || '';
+    msg.style.color = isError ? '#b91c1c' : '#166534';
+  };
+
+  if (!/^https?:\/\/[^\s]+$/i.test(rawUrl)) {
+    setMsg('URL Worker không hợp lệ. VD: ' + AI_WORKER_URL, true);
+    return;
+  }
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw new Error('protocol');
+  } catch (e) {
+    setMsg('URL Worker không hợp lệ. VD: ' + AI_WORKER_URL, true);
+    return;
+  }
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,80}$/.test(model)) {
+    setMsg('Tên model không hợp lệ (chỉ chữ, số, dấu . _ -).', true);
+    return;
+  }
+
+  const next = aiNormalizeConfig_({ enabled: enabled, model: model, workerUrl: rawUrl, systemPrompt: systemPrompt });
+  const btn = document.getElementById('aiCfgSave');
+  if (btn) btn.disabled = true;
+  setMsg('Đang lưu...', false);
+
+  const database = (typeof db !== 'undefined' && db) ? db : firebase.firestore();
+  return database.collection('config').doc('main').set({
+    aiConfig: next,
+    savedAt: new Date().toISOString()
+  }, { merge: true }).then(function () {
+    AI_CONFIG = next;
+    persistAiConfig_(next);
+    aiFillAdminForm_();
+    aiRefreshWidgetVisibility_();
+    setMsg('✅ Đã lưu cấu hình lúc ' + new Date().toLocaleTimeString('vi-VN') + '.', false);
+    if (typeof toast === 'function') toast('Đã lưu cấu hình AI Assistant.', 'ok');
+  }).catch(function (err) {
+    setMsg('Lỗi lưu Firestore: ' + (err && err.message ? err.message : 'không xác định'), true);
+    if (typeof toast === 'function') toast('Không lưu được cấu hình AI Assistant.', 'error');
+  }).then(function () {
+    if (btn) btn.disabled = false;
+  });
+}
+
+function aiReloadAdminConfig_() {
+  const msg = document.getElementById('aiCfgSaveMsg');
+  if (msg) { msg.style.color = ''; msg.textContent = 'Đang tải lại từ Firestore...'; }
+  const database = (typeof db !== 'undefined' && db) ? db : firebase.firestore();
+  return database.collection('config').doc('main').get().then(function (snap) {
+    const data = snap.exists ? snap.data() : null;
+    if (data && data.aiConfig) {
+      applyAiConfigFromServer(data);
+      if (msg) { msg.style.color = '#166534'; msg.textContent = '✅ Đã tải cấu hình từ Firestore.'; }
+    } else {
+      aiFillAdminForm_();
+      if (msg) { msg.style.color = ''; msg.textContent = 'Chưa có aiConfig trên Firestore - đang dùng mặc định.'; }
+    }
+  }).catch(function (err) {
+    if (msg) { msg.style.color = '#b91c1c'; msg.textContent = 'Không đọc được Firestore: ' + (err && err.message ? err.message : 'lỗi'); }
+  });
+}
+
+async function aiSaveApiKey_() {
+  const keyInput = document.getElementById('aiCfgApiKey');
+  const key = String((keyInput && keyInput.value) || '').trim();
+  const btn = document.getElementById('aiCfgSaveKey');
+  if (!key) {
+    aiRenderStatus_('aiCfgKeyMsg', [{ tone: 'warn', label: 'Thiếu key', text: 'Hãy dán Gemini API key vào ô trên.' }]);
+    return;
+  }
+  if (key.length < 8 || key.length > 4000 || /\s/.test(key)) {
+    aiRenderStatus_('aiCfgKeyMsg', [{ tone: 'error', label: 'Không hợp lệ', text: 'API key phải dài 8-4000 ký tự và không chứa khoảng trắng.' }]);
+    return;
+  }
+  const workerUrl = aiAdminWorkerUrl_();
+  if (!workerUrl) {
+    aiRenderStatus_('aiCfgKeyMsg', [{ tone: 'error', label: 'Thiếu URL', text: 'Chưa có URL Cloudflare Worker hợp lệ trong Cấu hình chung.' }]);
+    return;
+  }
+  if (btn) btn.disabled = true;
+  aiRenderStatus_('aiCfgKeyMsg', [{ tone: 'info', label: 'Đang lưu', text: 'Đang gửi API key tới Worker...' }]);
+  try {
+    const idToken = await aiGetIdToken_();
+    if (!idToken) {
+      aiRenderStatus_('aiCfgKeyMsg', [{ tone: 'error', label: 'Chưa đăng nhập', text: 'Phiên đăng nhập Firebase không hợp lệ. Hãy tải lại trang và đăng nhập lại.' }]);
       return;
     }
-
-    if (data.ok && data.reply) {
-      const aiRoot = document.getElementById('aiRoot');
-      if (aiRoot) {
-        const msgDiv = document.createElement('div');
-        msgDiv.className = 'ai-msg ai-msg-ai';
-        msgDiv.innerHTML = '<strong>AI:</strong> ' + data.reply;
-        aiRoot.appendChild(msgDiv);
-        aiRoot.scrollTop = aiRoot.scrollHeight;
-      }
-    } else if (data.error) {
-      alert('AI: ' + data.error);
+    const resp = await fetch(workerUrl + '/api/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + idToken },
+      body: JSON.stringify({ apiKey: key })
+    });
+    let data = null;
+    try { data = await resp.json(); } catch (e) { data = null; }
+    if (resp.ok && data && data.ok) {
+      if (keyInput) keyInput.value = '';
+      aiRenderStatus_('aiCfgKeyMsg', [{ tone: 'ok', label: 'Thành công', text: 'Đã lưu Gemini API key trên Cloudflare Worker (KV AI_CONFIG). Bấm "Kiểm tra kết nối & thử chat" để xác nhận.' }]);
+      if (typeof toast === 'function') toast('Đã lưu API key Gemini.', 'ok');
     } else {
-      alert('Khong co ph an h i t AI.');
+      const message = (data && (data.message || data.error)) || ('Worker phản hồi HTTP ' + resp.status + '.');
+      aiRenderStatus_('aiCfgKeyMsg', [{ tone: 'error', label: 'Thất bại (' + resp.status + ')', text: message }]);
     }
-  } catch (e) {
-    if (e.name === 'AbortError') {
-      setTimeout(() => alert('AI phan hii qu 60s, vui long thu lai.', 100);
-    } else {
-      alert('Loi ket noi: ' + e.message);
-    }
+  } catch (err) {
+    aiRenderStatus_('aiCfgKeyMsg', [{
+      tone: 'error', label: 'Lỗi kết nối',
+      html: 'Không gọi được Worker: ' + aiEsc_(err && err.message ? err.message : 'lỗi mạng') + '. Kiểm tra URL Worker, mạng và cấu hình CORS (origin GitHub Pages).'
+    }]);
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
-// Gui tin nhắn t i user
-function aiSendMessage_(e) {
-  if (e) e.preventDefault();
-
-  const input = document.getElementById('aiChatInput');
-  if (!input) return;
-
-  const text = input.value?.trim();
-  if (!text) return;
-
-  // Hien thi tin nhắn c n gười dùng
-  const aiRoot = document.getElementById('aiRoot');
-  if (aiRoot) {
-    const msgDiv = document.createElement('div');
-    msgDiv.className = 'ai-msg ai-msg-user';
-    msgDiv.innerHTML = '<strong>B n g:</strong> ' + text;
-    aiRoot.appendChild(msgDiv);
-    aiRoot.scrollTop = aiRoot.scrollHeight;
+async function aiTestConnection_() {
+  const btn = document.getElementById('aiCfgTest');
+  const workerUrl = aiAdminWorkerUrl_();
+  if (!workerUrl) {
+    aiRenderStatus_('aiCfgTestMsg', [{ tone: 'error', label: 'URL không hợp lệ', text: 'Kiểm tra lại URL Cloudflare Worker trong mục Cấu hình chung.' }]);
+    return;
   }
-
-  input.value = '';
-
-  // Gui den Worker
-  const context = buildAiReportContext_();
-  const messages = [{ role: 'user', text: text }];
-
-  // Chỉ gui nki u da dang nh p v AI duoc b t
-  if (window.firebase && window.firebase.auth && window.firebase.auth.currentUser) {
-    aiRequestChat_(messages, context);
-  } else {
-    alert('Vui lng dang nh p de dung tro li AI.');
+  if (btn) btn.disabled = true;
+  const items = [];
+  aiUpdateHealthChip_(false, '● Đang kiểm tra…');
+  aiRenderStatus_('aiCfgTestMsg', [{ tone: 'info', label: 'Đang kiểm tra', text: 'Đang gọi ' + workerUrl + '/health ...' }]);
+  try {
+    const health = await aiFetchWorkerHealth_(workerUrl);
+    if (!health.ok) {
+      items.push({ tone: 'error', label: 'Worker', text: 'Không phản hồi hợp lệ: ' + health.message });
+      aiRenderStatus_('aiCfgTestMsg', items);
+      aiUpdateHealthChip_(false);
+      return;
+    }
+    const svc = health.data || {};
+    items.push({ tone: 'ok', label: 'Worker', text: 'Kết nối OK (service: ' + (svc.service || '?') + ').' });
+    items.push({
+      tone: svc.configured ? 'ok' : 'warn',
+      label: 'Cấu hình',
+      text: svc.configured ? 'Worker đã có đủ biến môi trường/KV cần thiết.' : 'Worker chưa cấu hình đủ (kiểm tra secret GEMINI_API_KEY / FIREBASE_API_KEY / KV AI_CONFIG).'
+    });
+    aiRenderStatus_('aiCfgTestMsg', items.concat([{ tone: 'info', label: 'Thử chat', text: 'Đang gửi một câu hỏi ngắn tới /api/chat...' }]));
+    const result = await aiRequestChat_([{ role: 'user', text: 'Xin chào, hãy trả lời ngắn gọn: OK' }], { test: true }, workerUrl);
+    if (result.ok) {
+      items.push({
+        tone: 'ok', label: 'Chat OK',
+        html: 'Model <code>' + aiEsc_(result.model || AI_CONFIG.model) + '</code> trả lời: "' + aiEsc_(String(result.reply).slice(0, 200)) + '"'
+      });
+      aiUpdateHealthChip_(true, '● Worker online');
+    } else {
+      items.push({ tone: 'error', label: 'Chat lỗi', text: result.message || 'Không rõ lỗi' });
+      aiUpdateHealthChip_(true, '● Worker online (chat lỗi)');
+    }
+    aiRenderStatus_('aiCfgTestMsg', items);
+  } catch (err) {
+    items.push({ tone: 'error', label: 'Lỗi', text: err && err.message ? err.message : 'không xác định' });
+    aiRenderStatus_('aiCfgTestMsg', items);
+    aiUpdateHealthChip_(false);
+  } finally {
+    if (btn) btn.disabled = false;
   }
-}
-
-// Render trang admin AI
-function aiAdminPageHtml() {
-  return '
-';
 }
 
 function aiAdminPageBind() {
-}
+  if (!document.getElementById('aiCfgSave')) return;
+  aiFillAdminForm_();
 
-// Khởi tạo widget AI
-function initAiWidget() {
-  let aiRoot = document.getElementById('aiRoot');
-  if (!aiRoot) {
-    aiRoot = document.createElement('div');
-    aiRoot.id = 'aiRoot';
-    aiRoot.style.cssText = 'position: fixed; bottom: 20px; right: 20px; z-index: 9999; font-family: sans-serif;';
-    document.body.appendChild(aiRoot);
-  }
+  const saveBtn = document.getElementById('aiCfgSave');
+  if (saveBtn) saveBtn.addEventListener('click', function () { aiSaveAdminConfig_(); });
 
-  let aiFab = document.getElementById('aiFab');
-  if (!aiFab) {
-    aiFab = document.createElement('button');
-    aiFab.id = 'aiFab';
-    aiFab.className = 'ai-fab';
-    aiFab.title = 'Tro li AI';
-    aiFab.innerHTML = '🤖<span>Tro li AI</span>';
-    aiFab.style.cssText = 'position: fixed; bottom: 20px; right: 20px; width: 60px; height: 60px; border-radius: 50%; background: #1976d2; color: white; border: none; font-size: 24px; cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,0.15); z-index: 9999; display: flex; align-items: center; justify-content: center;';
-    aiFab.querySelector('span')?.style.cssText = 'position: absolute; opacity: 0; transition: opacity 0.2s;';
-  }
+  const reloadBtn = document.getElementById('aiCfgReload');
+  if (reloadBtn) reloadBtn.addEventListener('click', function () { aiReloadAdminConfig_(); });
 
-  aiRoot.innerHTML = '';
-  aiRoot.appendChild(aiFab);
-
-  // Sự kiên click FAB
-  let isExpanded = false;
-  aiFab.addEventListener('click', function () {
-    isExpanded = !isExpanded;
-    aiFab.style.borderRadius = isExpanded ? '12px' : '50%';
-    aiFab.style.background = isExpanded ? '#673ab7' : '#1976d2';
-
-    if (isExpanded) {
-      const panel = document.createElement('div');
-      panel.style.cssText = 'width: 320px; background: white; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); overflow: hidden; max-height: 400px; font-family: sans-serif; display: none;';
-
-      const header = document.createElement('div');
-      header.style.cssText = 'background: #1976d2; color: white; padding: 12px; font-size: 14px;';
-      header.innerHTML = '🤖 Tro li AI';
-
-      const messages = document.createElement('div');
-      messages.style.cssText = 'padding: 12px; height: 250px; overflow-y: auto; background: #fafafa;';
-      messages.id = 'aiMessages';
-
-      const inputDiv = document.createElement('div');
-      inputDiv.style.cssText = 'padding: 8px 12px; border-top: 1px solid #eee; display: flex;';
-
-      const input = document.createElement('input');
-      input.type = 'text';
-      input.placeholder = 'Nhap tin nhắn...';
-      input.style.cssText = 'flex: 1; padding: 8px; border: 1px solid #ddd; border-radius: 4px 0 0 4px;';
-
-      const sendBtn = document.createElement('button');
-      sendBtn.innerText = 'Gửi';
-      sendBtn.style.cssText = 'padding: 8px 16px; background: #1976d2; color: white; border: none; border-radius: 0 4px 4px 0; cursor: pointer;';
-
-      inputDiv.appendChild(input);
-      inputDiv.appendChild(sendBtn);
-
-      panel.appendChild(header);
-      panel.appendChild(messages);
-      panel.appendChild(inputDiv);
-      aiRoot.appendChild(panel);
-      panel.style.display = 'block';
-
-      sendBtn.onclick = function () {
-        const text = input.value?.trim();
-        if (!text) return;
-
-        const userMsg = document.createElement('div');
-        userMsg.className = 'ai-msg ai-msg-user';
-        userMsg.innerHTML = '<strong>B n g:</strong> ' + text;
-        messages.appendChild(userMsg);
-        input.value = '';
-        messages.scrollTop = messages.scrollHeight;
-
-        const context = buildAiReportContext_();
-        const messagesData = [{ role: 'user', text: text }];
-
-        if (window.firebase && window.firebase.auth && window.firebase.auth.currentUser) {
-          const idToken = window.firebase.auth.currentUser.getIdToken?.();
-          if (idToken) {
-            const workerUrl = (document.getElementById('aiCfgWorkerUrl') || {}).value?.trim() || AI_WORKER_URL;
-            fetch(workerUrl + '/api/chat', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': 'Bearer ' + idToken
-              },
-              body: JSON.stringify({ messages: messagesData, context: context })
-            })
-              .then(resp => resp.json())
-              .then(data => {
-                if (resp.ok && data.ok && data.reply) {
-                  const aiMsg = document.createElement('div');
-                  aiMsg.className = 'ai-msg ai-msg-ai';
-                  aiMsg.innerHTML = '<strong>AI:</strong> ' + data.reply;
-                  messages.appendChild(aiMsg);
-                  messages.scrollTop = messages.scrollHeight;
-                } else if (data.error) {
-                  const errMsg = document.createElement('div');
-                  errMsg.className = 'ai-msg ai-msg-error';
-                  errMsg.innerHTML = '<strong>Lỗi:</strong> ' + data.error;
-                  messages.appendChild(errMsg);
-                }
-              });
-          }
-        }
-      };
-
-      // Enter to send
-      input.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') {
-          sendBtn.onclick();
-        }
-      });
-    } else {
-      aiRoot.innerHTML = '';
-      aiRoot.appendChild(aiFab);
+  const openChatBtn = document.getElementById('aiCfgOpenChat');
+  if (openChatBtn) openChatBtn.addEventListener('click', function () {
+    if (!AI_CONFIG.enabled) {
+      if (typeof toast === 'function') toast('Trợ lý AI đang tắt. Hãy tick "Bật Trợ lý AI" và bấm Lưu cấu hình trước.', 'warn');
+      return;
     }
+    if (!document.getElementById('aiPanel')) initAiWidget();
+    aiRefreshWidgetVisibility_();
+    aiSetPanelOpen_(true);
   });
 
-  return aiRoot;
+  const saveKeyBtn = document.getElementById('aiCfgSaveKey');
+  if (saveKeyBtn) saveKeyBtn.addEventListener('click', function () { aiSaveApiKey_(); });
+
+  const showKeyBtn = document.getElementById('aiCfgShowKey');
+  if (showKeyBtn) showKeyBtn.addEventListener('click', function () {
+    const keyInput = document.getElementById('aiCfgApiKey');
+    if (!keyInput) return;
+    const showing = keyInput.type === 'text';
+    keyInput.type = showing ? 'password' : 'text';
+    showKeyBtn.textContent = showing ? 'Hiện' : 'Ẩn';
+  });
+
+  const keyInput = document.getElementById('aiCfgApiKey');
+  if (keyInput) keyInput.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter') { event.preventDefault(); aiSaveApiKey_(); }
+  });
+
+  const testBtn = document.getElementById('aiCfgTest');
+  if (testBtn) testBtn.addEventListener('click', function () { aiTestConnection_(); });
+
+  aiAutoCheckHealth_();
 }
 
-// Export functions for global use
+// Xuất ra window cho các file script khác dùng.
+window.initAiWidget = initAiWidget;
+window.hideAiAssistant = hideAiAssistant;
+window.showAiAssistant = showAiAssistant;
+window.applyAiConfigFromServer = applyAiConfigFromServer;
+window.getAiConfigForSync = getAiConfigForSync;
+window.aiAdminPageHtml = aiAdminPageHtml;
+window.aiAdminPageBind = aiAdminPageBind;
 window.aiRequestChat_ = aiRequestChat_;
 window.aiSendMessage_ = aiSendMessage_;
 window.buildAiReportContext_ = buildAiReportContext_;
-window.aiAdminPageHtml = aiAdminPageHtml;
-window.aiAdminPageBind = aiAdminPageBind;
-window.initAiWidget = initAiWidget;
