@@ -4,7 +4,14 @@
 const AI_WORKER_URL = 'https://pv-cc-ai.tuan-tt01.workers.dev';
 const AI_CONFIG_STORAGE = 'ccAiConfig_v1';
 const AI_CHAT_STORAGE = 'ccAiChat_v1';
-const AI_MODEL_SUGGESTIONS = ['gemini-2.5-flash', 'gemini-3.8-flash'];
+const AI_MODEL_SUGGESTIONS = [
+  { id: 'gemini-3.8-flash', label: 'gemini-3.8-flash (khuyên dùng)' },
+  { id: 'gemini-2.5-flash', label: 'gemini-2.5-flash' },
+  { id: 'gemini-2.5-flash-lite', label: 'gemini-2.5-flash-lite' },
+  { id: 'gemini-2.0-flash', label: 'gemini-2.0-flash' },
+  { id: 'gemini-2.0-flash-lite', label: 'gemini-2.0-flash-lite' }
+];
+const AI_MODEL_CUSTOM_VALUE = '__custom__';
 const AI_MAX_HISTORY = 16;
 const AI_MAX_MESSAGE_CHARS = 4000;
 const AI_DEFAULT_CONFIG = {
@@ -146,10 +153,43 @@ function aiUpdateAdminStateChip_() {
   }
 }
 
+function aiModelOptionsHtml_(selected) {
+  const seen = {};
+  let html = '';
+  AI_MODEL_SUGGESTIONS.forEach(function (item) {
+    seen[item.id] = true;
+    html += '<option value="' + aiEsc_(item.id) + '"' + (item.id === selected ? ' selected' : '') + '>' + aiEsc_(item.label) + '</option>';
+  });
+  if (selected && !seen[selected]) {
+    html += '<option value="' + aiEsc_(selected) + '" selected>' + aiEsc_(selected) + ' (đang dùng)</option>';
+  }
+  html += '<option value="' + AI_MODEL_CUSTOM_VALUE + '">✏️ Khác (tự nhập)…</option>';
+  return html;
+}
+
+function aiSyncModelCustomVisibility_() {
+  const select = document.getElementById('aiCfgModel');
+  const customWrap = document.getElementById('aiCfgModelCustomWrap');
+  const customInput = document.getElementById('aiCfgModelCustom');
+  if (!select || !customWrap) return;
+  const isCustom = select.value === AI_MODEL_CUSTOM_VALUE;
+  customWrap.hidden = !isCustom;
+  if (isCustom && customInput) {
+    try { customInput.focus(); } catch (e) {}
+  }
+}
+
 function aiFillAdminForm_() {
   const cfg = aiNormalizeConfig_(AI_CONFIG);
-  const modelInput = document.getElementById('aiCfgModel');
-  if (modelInput) modelInput.value = cfg.model;
+  const modelSelect = document.getElementById('aiCfgModel');
+  if (modelSelect) {
+    modelSelect.innerHTML = aiModelOptionsHtml_(cfg.model);
+    if (!cfg.model || modelSelect.value !== cfg.model) modelSelect.value = AI_MODEL_SUGGESTIONS[0].id;
+  }
+  const customWrap = document.getElementById('aiCfgModelCustomWrap');
+  if (customWrap) customWrap.hidden = true;
+  const customInput = document.getElementById('aiCfgModelCustom');
+  if (customInput) customInput.value = '';
   const enabledCheckbox = document.getElementById('aiCfgEnabled');
   if (enabledCheckbox) enabledCheckbox.checked = cfg.enabled;
   const workerUrlInput = document.getElementById('aiCfgWorkerUrl');
@@ -609,9 +649,6 @@ function aiUpdateHealthChip_(ok, text) {
 
 function aiAdminPageHtml() {
   const cfg = aiNormalizeConfig_(AI_CONFIG);
-  const modelOptions = AI_MODEL_SUGGESTIONS.map(function (m) {
-    return '<option value="' + aiEsc_(m) + '"></option>';
-  }).join('');
   return '<div class="page-head">' +
       '<div><span class="eyebrow">Quản trị</span>' +
         '<h1>Quản lý AI Assistant</h1>' +
@@ -634,9 +671,11 @@ function aiAdminPageHtml() {
         '</div>' +
         '<div class="ai-cfg-field">' +
           '<label class="small" for="aiCfgModel">Model Gemini</label>' +
-          '<input type="text" id="aiCfgModel" list="aiCfgModelList" autocomplete="off" spellcheck="false" placeholder="gemini-2.5-flash" value="' + aiEsc_(cfg.model) + '">' +
-          '<datalist id="aiCfgModelList">' + modelOptions + '</datalist>' +
-          '<span class="small muted">Gợi ý: ' + aiEsc_(AI_MODEL_SUGGESTIONS.join(', ')) + '</span>' +
+          '<select id="aiCfgModel">' + aiModelOptionsHtml_(cfg.model) + '</select>' +
+          '<div id="aiCfgModelCustomWrap" hidden>' +
+            '<input type="text" id="aiCfgModelCustom" autocomplete="off" spellcheck="false" placeholder="Nhập tên model khác, VD: gemini-2.5-flash" style="margin-top:6px">' +
+          '</div>' +
+          '<span class="small muted">Chọn model trong danh sách hoặc chọn “Khác (tự nhập)…” để nhập tên model khác.</span>' +
         '</div>' +
         '<div class="ai-cfg-field ai-cfg-full">' +
           '<label class="small" for="aiCfgPrompt">Hướng dẫn bổ sung (system prompt)</label>' +
@@ -734,7 +773,11 @@ async function aiAutoCheckHealth_() {
 function aiSaveAdminConfig_() {
   const enabled = !!(document.getElementById('aiCfgEnabled') || {}).checked;
   const rawUrl = String((document.getElementById('aiCfgWorkerUrl') || {}).value || '').trim().replace(/\/+$/, '');
-  const model = String((document.getElementById('aiCfgModel') || {}).value || '').trim();
+  const modelSelect = document.getElementById('aiCfgModel');
+  const selectedModel = String((modelSelect && modelSelect.value) || '').trim();
+  const model = (selectedModel === AI_MODEL_CUSTOM_VALUE
+    ? String((document.getElementById('aiCfgModelCustom') || {}).value || '')
+    : selectedModel).trim();
   const systemPrompt = String((document.getElementById('aiCfgPrompt') || {}).value || '').trim().slice(0, 2000);
   const msg = document.getElementById('aiCfgSaveMsg');
   const setMsg = function (text, isError) {
@@ -755,7 +798,13 @@ function aiSaveAdminConfig_() {
     return;
   }
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,80}$/.test(model)) {
-    setMsg('Tên model không hợp lệ (chỉ chữ, số, dấu . _ -).', true);
+    setMsg(selectedModel === AI_MODEL_CUSTOM_VALUE
+      ? 'Hãy nhập tên model hợp lệ (chỉ chữ, số, dấu . _ -).'
+      : 'Tên model không hợp lệ (chỉ chữ, số, dấu . _ -).', true);
+    if (selectedModel === AI_MODEL_CUSTOM_VALUE) {
+      const customInput = document.getElementById('aiCfgModelCustom');
+      if (customInput) { try { customInput.focus(); } catch (e) {} }
+    }
     return;
   }
 
@@ -908,6 +957,13 @@ function aiAdminPageBind() {
 
   const reloadBtn = document.getElementById('aiCfgReload');
   if (reloadBtn) reloadBtn.addEventListener('click', function () { aiReloadAdminConfig_(); });
+
+  const modelSelect = document.getElementById('aiCfgModel');
+  if (modelSelect) modelSelect.addEventListener('change', aiSyncModelCustomVisibility_);
+  const modelCustom = document.getElementById('aiCfgModelCustom');
+  if (modelCustom) modelCustom.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter') { event.preventDefault(); aiSaveAdminConfig_(); }
+  });
 
   const openChatBtn = document.getElementById('aiCfgOpenChat');
   if (openChatBtn) openChatBtn.addEventListener('click', function () {
