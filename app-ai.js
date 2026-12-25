@@ -719,11 +719,11 @@ function aiAdminPageHtml() {
     '<div class="panel">' +
       '<div class="panel-head"><h3>📘 Hướng dẫn nhanh</h3></div>' +
       '<ol class="ai-cfg-notes">' +
-        '<li><strong>Bước 1 - Worker:</strong> triển khai Worker trong thư mục <code>worker/</code> (<code>wrangler deploy</code>) rồi dán URL Worker vào mục Cấu hình chung.</li>' +
-        '<li><strong>Bước 2 - Model:</strong> chọn model Gemini (mặc định <code>gemini-3.8-flash</code>). Worker đọc model từ Firestore mỗi lần chat; nếu model lỗi 400/404 sẽ tự thử model dự phòng.</li>' +
-        '<li><strong>Bước 3 - API key:</strong> dán Gemini API key ở mục trên rồi bấm <strong>Lưu API key Gemini</strong>. Key nằm trong Cloudflare KV binding <code>AI_CONFIG</code> (khóa <code>geminiApiKey</code>).</li>' +
-        '<li><strong>Bước 4 - Kiểm tra:</strong> bấm <strong>Kiểm tra kết nối &amp; thử chat</strong>; khi thành công, mở Trợ lý AI ở góc dưới bên phải dashboard.</li>' +
-        '<li><strong>Lưu ý:</strong> Người dùng phải đăng nhập bằng tài khoản công ty (@phongvu-care.vn / @phongvu.vn) đã được cấp quyền trong <em>Người dùng truy cập</em> mới chat được.</li>' +
+        "<li><strong>Bước 1 - Kiểm tra:</strong> bấm <strong>Kiểm tra kết nối &amp; thử chat</strong>. Kết quả <strong>Chat OK</strong> hiển thị model đang trả lời. Khi dùng Cloudflare Workers AI, model hiện tại là <code>@cf/google/gemma-4-26b-a4b-it</code>.</li>" +
+        "<li><strong>Bước 2 - Mở trợ lý:</strong> vào báo cáo cần xem, chọn bộ lọc phù hợp rồi bấm <strong>Trợ lý AI</strong> ở góc dưới bên phải.</li>" +
+        "<li><strong>Bước 3 - Đặt câu hỏi:</strong> hỏi về số liệu báo cáo đang xem, ví dụ “Ai có nhiều phiếu trễ nhất?”. Xem lại số liệu gốc khi cần xác nhận.</li>" +
+        "<li><strong>Hạn mức:</strong> xem mục bên dưới. Nếu hết hạn mức miễn phí, có thể cần chờ đến 07:00 giờ Việt Nam hôm sau.</li>" +
+        "<li><strong>Lưu ý:</strong> dùng tài khoản công ty đã được cấp quyền trong <em>Người dùng truy cập</em>. Nếu trợ lý đã hoạt động, không cần lưu lại cấu hình mỗi lần mở dashboard.</li>" +
       '</ol>' +
     '</div>' +
 
