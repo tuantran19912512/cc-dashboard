@@ -6,8 +6,8 @@
 
 const ALLOWED_DOMAINS = ['phongvu-care.vn', 'phongvu.vn'];
 const DEFAULT_ORIGINS = ['https://tuantran19912512.github.io'];
-const DEFAULT_MODEL = 'gemini-2.5-flash';
-const DEFAULT_FREE_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+const DEFAULT_FREE_MODELS = ['gemini-3.5-flash-lite'];
 const MAX_MESSAGES = 16;
 const MAX_MESSAGE_CHARS = 4000;
 const MAX_TOTAL_CHARS = 16000;
