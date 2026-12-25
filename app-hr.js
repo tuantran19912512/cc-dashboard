@@ -244,12 +244,13 @@ function hrLoadEmployees() {
 const HR_POSITIONS = ['Kỹ thuật viên', 'Trưởng nhóm', 'Quản lý', 'Nhân viên CSKH', 'Thực tập sinh', 'Khác'];
 const HR_TEAMS = ['Kỹ thuật online', 'CSKH', 'Bảo hành', 'Khác'];
 function hrEmployeesPageHtml() {
+  const canManageEmployees = canPermission('employees_manage');
   function field(id, label, type, extra) {
     return '<div><label class="small" for="' + id + '">' + label + '</label><input id="' + id + '" type="' + type + '"' + (extra || '') + ' style="width:100%"></div>';
   }
   return '<div class="panel">' +
     '<div class="panel-head"><h3>Nhân sự team</h3><span class="chip" id="hrEmpCount"></span></div>' +
-    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:10px">' +
+    (canManageEmployees ? '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:10px">' +
       field('hrEmpCode', 'MSNV', 'text') + field('hrEmpName', 'Họ tên *', 'text') + field('hrEmpPhone', 'SĐT', 'text') +
       field('hrEmpEmail', 'Email', 'email') +
       '<div><label class="small" for="hrEmpPosition">Chức vụ</label><select id="hrEmpPosition" class="select" style="width:100%">' + HR_POSITIONS.map(function (v) { return '<option value="' + esc(v) + '">' + esc(v) + '</option>'; }).join('') + '</select></div>' +
@@ -258,13 +259,15 @@ function hrEmployeesPageHtml() {
       '<div><label class="small" for="hrEmpStatus">Trạng thái</label><select id="hrEmpStatus" class="select" style="width:100%"><option value="active">Đang làm</option><option value="inactive">Đã nghỉ</option></select></div>' +
 
       '<div style="display:flex;align-items:flex-end;gap:6px"><button type="button" class="btn btn-primary" id="hrEmpSave">Lưu</button><button type="button" class="btn btn-secondary" id="hrEmpReset">Mới</button></div>' +
-    '</div>' +
-    '<div class="table-scroll"><table class="data-table"><thead><tr><th>MSNV</th><th>Họ tên</th><th>Chức vụ</th><th>Team</th><th>SĐT</th><th>Email</th><th>Vào làm</th><th>Nghỉ việc</th><th>Trạng thái</th><th></th></tr></thead><tbody id="hrEmpBody"><tr><td colspan="10">Đang tải...</td></tr></tbody></table></div>' +
+    '</div>' : '<p class="small muted">Bạn có quyền xem danh sách, nhưng không được chỉnh sửa thông tin nhân viên.</p>') +
+    '<div class="table-scroll"><table class="data-table"><thead><tr><th>MSNV</th><th>Họ tên</th><th>Chức vụ</th><th>Team</th><th>SĐT</th><th>Email</th><th>Vào làm</th><th>Nghỉ việc</th><th>Trạng thái</th>' + (canManageEmployees ? '<th></th>' : '') + '</tr></thead><tbody id="hrEmpBody"><tr><td colspan="' + (canManageEmployees ? '10' : '9') + '">Đang tải...</td></tr></tbody></table></div>' +
   '</div>';
 }
 function hrRenderEmployees() {
   const body = document.getElementById('hrEmpBody');
   if (!body) return;
+  const canManageEmployees = canPermission('employees_manage');
+  const colSpan = canManageEmployees ? 10 : 9;
   const count = document.getElementById('hrEmpCount');
   if (count) count.textContent = HR_EMPLOYEES.length + ' nhân viên';
   body.innerHTML = HR_EMPLOYEES.map(function (emp) {
@@ -274,9 +277,12 @@ function hrRenderEmployees() {
       '<td class="nowrap">' + esc(emp.startDate || '') + '</td><td class="nowrap">' + esc(emp.endDate || '') + '</td>' +
       '<td>' + (emp.status === 'inactive' ? '<span class="chip chip-warn">Đã nghỉ</span>' : '<span class="chip chip-ok">Đang làm</span>') +
         (hrIsManager(emp) ? ' <span class="chip chip-brand">Quản lý</span>' : '') + '</td>' +
-      '<td class="nowrap"><button type="button" class="btn btn-ghost btn-sm" data-hr-emp-edit="' + esc(emp.id) + '">Sửa</button>' +
-      '<button type="button" class="btn btn-ghost btn-sm" data-hr-emp-del="' + esc(emp.id) + '">Xóa</button></td></tr>';
-  }).join('') || '<tr><td colspan="10" class="muted">Chưa có nhân viên nào.</td></tr>';
+      (canManageEmployees
+        ? '<td class="nowrap"><button type="button" class="btn btn-ghost btn-sm" data-hr-emp-edit="' + esc(emp.id) + '">Sửa</button>' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-hr-emp-del="' + esc(emp.id) + '">Xóa</button></td></tr>'
+        : '</tr>');
+  }).join('') || '<tr><td colspan="' + colSpan + '" class="muted">Chưa có nhân viên nào.</td></tr>';
+  if (!canManageEmployees) return;
   body.querySelectorAll('[data-hr-emp-edit]').forEach(function (btn) {
     btn.addEventListener('click', function () {
       const emp = HR_EMPLOYEES.filter(function (x) { return x.id === btn.getAttribute('data-hr-emp-edit'); })[0];
@@ -306,6 +312,7 @@ function hrRenderEmployees() {
   });
 }
 function hrBindEmployeesPage() {
+  if (!canPermission('employees_manage')) return;
   const saveBtn = document.getElementById('hrEmpSave');
   if (!saveBtn) return;
   saveBtn.addEventListener('click', function () {
@@ -1845,3 +1852,4 @@ function hrBindLeavePage() {
     }).then(hrRenderLeaves).catch(function (err) { toast(err.message, 'error'); });
   });
 }
+
