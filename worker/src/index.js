@@ -1,4 +1,4 @@
-﻿// cc-dashboard-ai - Cloudflare Worker proxy cho trợ lý AI của dashboard.
+// cc-dashboard-ai - Cloudflare Worker proxy cho trợ lý AI của dashboard.
 // - Xác thực Firebase ID token (Google Identity Toolkit accounts:lookup)
 // - Chỉ cho phép tài khoản thuộc domain công ty và có quyền trong Firestore users/{email}
 // - Giữ GEMINI_API_KEY ở phía server (Cloudflare secret), không lộ ra trình duyệt
@@ -314,6 +314,7 @@ async function callGeminiOnce_(model, contents, context, env, config) {
 }
 
 async function callGemini(contents, context, env, shared) {
+  if (env.AI && typeof env.AI.run === 'function') return callWorkersAi_(contents, context, env, shared || { systemPrompt: '' });
   const config = shared || { model: env.GEMINI_MODEL || DEFAULT_MODEL, systemPrompt: '' };
   const preferred = config.source === 'env' ? DEFAULT_MODEL : (String(config.model || DEFAULT_MODEL).trim() || DEFAULT_MODEL);
   const candidateModels = [preferred].concat(DEFAULT_FREE_MODELS.filter(function (m) { return m !== preferred; }));
@@ -326,6 +327,23 @@ async function callGemini(contents, context, env, shared) {
     if (result.status !== 404 && result.status !== 400) break;
   }
   return lastError || { ok: false, status: 502, code: 'gemini_error', message: 'Không thể gọi Gemini API.' };
+}
+
+async function callWorkersAi_(contents, context, env, config) {
+  const model = '@cf/google/gemma-4-26b-a4b-it';
+  const messages = [{ role: 'system', content: buildSystemInstruction(context, config.systemPrompt) }];
+  contents.forEach(function (item) {
+    const content = (item.parts || []).map(function (part) { return String(part.text || ''); }).join('\n');
+    if (content) messages.push({ role: item.role === 'model' ? 'assistant' : 'user', content: content });
+  });
+  try {
+    const result = await env.AI.run(model, { messages: messages, max_completion_tokens: 1600 });
+    const reply = String((result && result.choices && result.choices[0] && result.choices[0].message && result.choices[0].message.content) || (result && result.response) || '').trim();
+    if (!reply) return { ok: false, status: 502, code: 'empty_reply', message: 'Workers AI chưa trả lời. Vui lòng thử lại.' };
+    return { ok: true, reply: reply, model: model };
+  } catch (err) {
+    return { ok: false, status: 503, code: 'workers_ai_error', message: 'Workers AI tạm thời không khả dụng hoặc đã hết hạn mức miễn phí.' };
+  }
 }
 
 export default {
@@ -343,7 +361,7 @@ export default {
         ok: true,
         service: 'cc-dashboard-ai',
         configured: !!(env.GEMINI_API_KEY || (env.AI_CONFIG && typeof env.AI_CONFIG.get === 'function')) && !!(env.FIREBASE_API_KEY && env.FIREBASE_PROJECT_ID),
-        model: env.GEMINI_MODEL || DEFAULT_MODEL
+        model: env.AI ? '@cf/google/gemma-4-26b-a4b-it' : (env.GEMINI_MODEL || DEFAULT_MODEL)
       }, 200, cors);
     }
 
