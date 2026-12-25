@@ -5,18 +5,16 @@ const AI_WORKER_URL = 'https://pv-cc-ai.tuan-tt01.workers.dev';
 const AI_CONFIG_STORAGE = 'ccAiConfig_v1';
 const AI_CHAT_STORAGE = 'ccAiChat_v1';
 const AI_MODEL_SUGGESTIONS = [
-  { id: 'gemini-3.8-flash', label: 'gemini-3.8-flash (khuyên dùng)' },
-  { id: 'gemini-3.5-flash', label: 'gemini-3.5-flash' },
-  { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite' },
-  { id: 'gemini-3.6-flash', label: 'gemini-3.6-flash' },
-  { id: 'gemini-3.7-flash', label: 'gemini-3.7-flash' }
+  { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite (khuyên dùng)' },
+  { id: 'gemini-3.1-flash-lite', label: 'gemini-3.1-flash-lite' },
+  { id: 'gemini-3.8-flash', label: 'gemini-3.8-flash' }
 ];
 const AI_MODEL_CUSTOM_VALUE = '__custom__';
 const AI_MAX_HISTORY = 16;
 const AI_MAX_MESSAGE_CHARS = 4000;
 const AI_DEFAULT_CONFIG = {
   enabled: true,
-  model: 'gemini-3.8-flash',
+  model: 'gemini-3.5-flash-lite',
   workerUrl: AI_WORKER_URL,
   systemPrompt: ''
 };
